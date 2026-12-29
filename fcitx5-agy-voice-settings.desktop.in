@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Antigravity Voice Settings
+Name[zh_CN]=Antigravity 语音设置
+Comment=Configure Antigravity voice input for Fcitx5
+Comment[zh_CN]=配置 Fcitx5 的 Antigravity 语音输入
+Exec=@BIN_PATH@ settings
+Icon=audio-input-microphone
+Terminal=false
+Categories=Settings;Utility;
+Keywords=voice;speech;fcitx5;antigravity;dictation;

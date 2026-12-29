@@ -12,6 +12,7 @@ rm -f \
   "$HOME/.local/lib64/fcitx5/libagyvoice.so" \
   "$HOME/.local/lib/fcitx5/libagyvoice.so" \
   "$XDG_DATA/fcitx5/addon/agyvoice.conf" \
+  "$XDG_DATA/applications/fcitx5-agy-voice-settings.desktop" \
   "$HOME/.local/bin/agy-voice-ctl" \
   "$XDG_CONFIG/systemd/user/agy-voice-ui.service"
 

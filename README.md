@@ -31,7 +31,7 @@ This project brings that same voice input system-wide via a native Fcitx5 addon 
 | --- | --- | --- |
 | **Linux — KDE Plasma 6 (KWin Wayland)** | Tested | Native caret-following overlay (`zwp_input_panel_surface_v1`) + Fcitx5 `commitString` |
 | **Linux — Hyprland / Sway (wlroots)** | Tested | Native bottom-center overlay (`zwlr_layer_shell_v1`, no focus stealing, no `layer-shell-qt` needed) + Fcitx5 `commitString` |
-| **Linux — GNOME (Mutter Wayland)** | Tested | Focus-safe Fcitx5 native `InputPanel` (`clientPreedit` + `auxUp`) + Fcitx5 `commitString` |
+| **Linux — GNOME (Mutter Wayland)** | Tested | Focus-safe Fcitx5 native `InputPanel` (`clientPreedit` + `auxUp`) + Fcitx5 `commitString` · includes standalone **Antigravity Voice Settings** app (stock GNOME has no system tray by default) |
 | **Linux — X11** | Supported | Non-focus-stealing PyQt6 floating pill + Fcitx5 `commitString` |
 | **Windows 10 / 11** | Tested (Win11) | Caret-following PyQt6 pill (`GetGUIThreadInfo`), zero-dep `winmm.dll` capture, `RegisterHotKey` + `WH_KEYBOARD_LL`, `SendInput` Unicode commit |
 | **macOS** | **Untested** | `AXUIElement` caret/context, `CGEventTap` hotkeys, `CGEventKeyboardSetUnicodeString` commit (syntax/import-checked only; needs live macOS testing) |
@@ -123,12 +123,14 @@ curl -fsSL https://github.com/leohearts/fcitx5-agy-voice/releases/latest/downloa
 
 1. On Linux, restart Fcitx5 after installing (on KDE Plasma Wayland, toggle Virtual Keyboard off and back to Fcitx5, or re-login). On Windows/macOS, the tray app starts automatically.
 2. Make sure Antigravity is running (or set up a Gemini API key below).
-3. Focus any text box and press `Ctrl+Alt+M` (or click the microphone tray icon; on Linux you can also bind `agy-voice-ctl toggle`).
+3. Focus any text box and press `Ctrl+Alt+M` (or click the microphone tray icon; on Linux you can also bind `agy-voice-ctl toggle` or open **Antigravity Voice Settings** from your app launcher / `agy-voice-ctl settings`).
 4. Speak, then press `Space` / `Enter` or click **Done** to insert the text. Press `Esc` or click **Cancel** to drop it.
 
 > [!TIP]
-> On Linux, `agy_voice_ui.py` automatically enables toolkit-level AT-SPI2 (`org.a11y.Status.IsEnabled` + `org.gnome.desktop.interface toolkit-accessibility`, without starting Orca) whenever **Window Context (AT-SPI2)** is enabled in the tray. You can also add terms you say often to `~/.config/fcitx5-agy-voice/phrases.txt` (Linux/macOS) or `%APPDATA%\fcitx5-agy-voice\phrases.txt` (Windows).
-> Context debug logging is off by default; enable **Debug: Log Context to Journal / File** in the tray menu when troubleshooting (`journalctl --user -t agy-voice-context -f` on Linux).
+> On stock **GNOME** (which ships without a system tray or Wayland layer-shell), open **Antigravity Voice Settings** from your app launcher (or run `agy-voice-ctl settings`) to configure options without a tray icon. If you also want a GNOME tray icon and Fcitx5 status popup, install the [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) and [Input Method Panel (`kimpanel`)](https://extensions.gnome.org/extension/261/kimpanel/) GNOME Shell extensions.
+>
+> On Linux, `agy_voice_ui.py` automatically enables toolkit-level AT-SPI2 (`org.a11y.Status.IsEnabled` + `org.gnome.desktop.interface toolkit-accessibility`, without starting Orca) whenever **Window Context (AT-SPI2)** is enabled. You can also add terms you say often to `~/.config/fcitx5-agy-voice/phrases.txt` (Linux/macOS) or `%APPDATA%\fcitx5-agy-voice\phrases.txt` (Windows).
+> Context debug logging is off by default; enable **Debug: Log Context to Journal / File** in the tray menu or settings window when troubleshooting (`journalctl --user -t agy-voice-context -f` on Linux).
 
 <details><summary>Configuration (settings.json):</summary>
 
