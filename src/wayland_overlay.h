@@ -17,6 +17,8 @@ struct ext_background_effect_surface_v1;
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
 
+enum class UiLang { En = 0, Zh, Es, Ja, Ru };
+
 class WaylandCaretOverlay {
 public:
     WaylandCaretOverlay() = default;
@@ -29,7 +31,7 @@ public:
     bool isAvailable() const;
     bool isCaretFollow() const;
     void setAppearance(double opacity, bool blur);
-    void setUseChinese(bool zh);
+    void setLanguage(UiLang lang);
 
     void showRecording(const std::string &text);
     void showMini(const std::string &label);
@@ -124,7 +126,7 @@ private:
     uint32_t scale120_ = 120;
     double opacity_ = 0.75;
     bool blur_ = true;
-    bool useChinese_ = false;
+    UiLang lang_ = UiLang::En;
 
     Mode mode_ = Mode::Hidden;
     std::string text_;

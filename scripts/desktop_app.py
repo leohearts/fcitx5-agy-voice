@@ -365,7 +365,9 @@ class CaretVoiceOverlay(QWidget):
         self.transcript.clear()
         self.transcript.hide()
         self.apply_appearance(opacity, radius=20)
-        sz = QSize(self.MIN_WIDTH, 60)
+        self.layout().activate()
+        self._header_min_w = max(self.MIN_WIDTH, self.sizeHint().width() + 10)
+        sz = QSize(self._header_min_w, 60)
         self.setFixedSize(sz)
         self._placed_above = _position_near_caret(self, sz, self._caret, prefer_above=False)
         if not self.isVisible():
@@ -387,7 +389,8 @@ class CaretVoiceOverlay(QWidget):
 
         self.apply_appearance(self._opacity, radius=18)
         self.transcript.setPlainText(clean[-1800:])
-        target_w = self.MIN_WIDTH if n < 14 else self.MAX_WIDTH
+        min_w = getattr(self, "_header_min_w", self.MIN_WIDTH)
+        target_w = min_w if n < 14 else max(min_w, self.MAX_WIDTH)
         target_w = max(target_w, self._session_max_w)
         inner_w = target_w - 44
         self.transcript.setFixedWidth(inner_w)

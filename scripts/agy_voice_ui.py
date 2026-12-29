@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from atspi_context import ensure_a11y_enabled
-from i18n import resolve_lang, tr
+from i18n import LISTENING_LABELS, resolve_lang, tr
 
 from PyQt6 import sip
 from PyQt6.QtCore import QMargins, QObject, QRect, QSize, QSocketNotifier, Qt, QTimer, pyqtSignal
@@ -709,7 +709,7 @@ class RecordingPill(QWidget):
 
     def show_message(self, text: str) -> None:
         clean = text.strip()
-        if not clean or clean in ("正在聆听...", "聆听中…", "Listening…"):
+        if not clean or clean in LISTENING_LABELS:
             self.reset_compact()
         else:
             self.meta_label.setText(tr("chars_fmt", self._lang, n=len(clean)))

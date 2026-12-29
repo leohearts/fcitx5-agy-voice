@@ -23,7 +23,7 @@ This project brings that same voice input system-wide via a native Fcitx5 addon 
 - Optional Gemini Cloud API fallback if Antigravity isn't running
 - Native light-themed Antigravity-style overlay with clickable `Done` / `Cancel` buttons, optical baseline alignment, wheel/touch scrolling, and instant `Processing…` shrink
 - Reads context from surrounding input text, active window accessibility (AT-SPI2 on Linux — auto-enabled without launching Orca — Win32 UI context on Windows, AXUIElement on macOS), and your own `phrases.txt`
-- Automatically matches your system language (`en` / `zh`), with a config override in `settings.json`
+- Automatically matches your system language (`en` / `zh` / `es` / `ja` / `ru`), with a config override in `settings.json`
 
 <details><summary>Platform & desktop compatibility matrix:</summary>
 
@@ -156,7 +156,7 @@ Linux/macOS: `~/.config/fcitx5-agy-voice/settings.json` · Windows: `%APPDATA%\f
 ```
 
 - `provider`: `"auto"` (local Antigravity first, falls back to Gemini API if a key is set), `"antigravity"`, or `"gemini_api"`.
-- `language`: `"auto"` (follows system locale), `"en"`, or `"zh"`.
+- `language`: `"auto"` (follows system locale), `"en"`, `"zh"`, `"es"`, `"ja"`, or `"ru"`.
 - `debug_context`: `false` by default; toggle it on from the tray menu when troubleshooting context capture.
 - `mouse_control_mode` (Linux): `"off"` by default so it doesn't fight with browser back/forward buttons; can be switched to `"side_buttons"` or `"middle_button"` from the tray menu if you want mouse-only control.
 - To use the Gemini Cloud API fallback, export `GEMINI_API_KEY` or put your key in `gemini_api_key` inside the config directory.
@@ -176,7 +176,7 @@ Linux/macOS: `~/.config/fcitx5-agy-voice/settings.json` · Windows: `%APPDATA%\f
 
 - [x] Linux Fcitx5 addon + caret-following Wayland overlay (KDE) + `zwlr_layer_shell_v1` overlay (Hyprland/Sway) + GNOME native panel fallback
 - [x] Auto-discovery for local Antigravity daemon & Gemini Cloud API fallback
-- [x] System-locale localization (`en` / `zh`) & automatic AT-SPI2 toolkit enablement
+- [x] System-locale localization (`en` / `zh` / `es` / `ja` / `ru`) & automatic AT-SPI2 toolkit enablement
 - [x] Windows 10 / 11 desktop client
 - [x] macOS desktop client (experimental / untested — community testing welcome)
 - [ ] Native `input-method-v2` caret-following overlay for Hyprland / Sway

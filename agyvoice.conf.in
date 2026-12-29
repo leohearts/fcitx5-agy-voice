@@ -1,6 +1,9 @@
 [Addon]
 Name=Antigravity Voice Input
 Name[zh_CN]=Antigravity 语音输入
+Name[es]=Entrada de voz Antigravity
+Name[ja]=Antigravity 音声入力
+Name[ru]=Голосовой ввод Antigravity
 Type=SharedLibrary
 Library=@LIB_PATH@
 Category=Module

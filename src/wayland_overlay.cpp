@@ -89,6 +89,27 @@ struct ShmBuffer {
     size_t size = 0;
 };
 
+struct OverlayStrings {
+    const char *listening;
+    const char *processing;
+    const char *done;
+    const char *cancel;
+    const char *charsSuffix;
+    const char *opticalRef;
+};
+
+const OverlayStrings &overlayStrings(UiLang lang) {
+    static constexpr OverlayStrings kTable[] = {
+        /* En */ {"Listening…", "Processing…", "Done", "Cancel", " chars", "Hx"},
+        /* Zh */ {"聆听中…", "处理中…", "完成", "取消", " 字", "中"},
+        /* Es */ {"Escuchando…", "Procesando…", "Listo", "Cancelar", " car.", "Hx"},
+        /* Ja */ {"聞き取り中…", "処理中…", "完了", "キャンセル", " 文字", "中"},
+        /* Ru */ {"Слушаю…", "Обработка…", "Готово", "Отмена", " симв.", "Нх"},
+    };
+    size_t idx = static_cast<size_t>(lang);
+    return kTable[idx < 5 ? idx : 0];
+}
+
 } // namespace
 
 WaylandCaretOverlay::~WaylandCaretOverlay() { cleanupDisplay(); }
@@ -506,8 +527,8 @@ void WaylandCaretOverlay::setAppearance(double opacity, bool blur) {
     }
 }
 
-void WaylandCaretOverlay::setUseChinese(bool zh) {
-    useChinese_ = zh;
+void WaylandCaretOverlay::setLanguage(UiLang lang) {
+    lang_ = lang;
     if (mode_ != Mode::Hidden && isAvailable()) {
         renderCurrent();
     }
@@ -750,7 +771,7 @@ void WaylandCaretOverlay::showMini(const std::string &label) {
     maxScroll_ = 0.0;
     autoScrollBottom_ = true;
     mode_ = Mode::Mini;
-    text_ = label.empty() ? (useChinese_ ? "处理中…" : "Processing…") : label;
+    text_ = label.empty() ? std::string(overlayStrings(lang_).processing) : label;
     pointerOver_ = false;
     pointerDragging_ = false;
     touchActive_ = false;
@@ -805,11 +826,28 @@ void WaylandCaretOverlay::renderCurrent() {
     int visibleTextH = 0;
     const int maxTextH = 204;
 
+    const auto &uiStr = overlayStrings(lang_);
+
+    auto measureInkWidth = [&](const char *fontStr, double px, const std::string &txt) -> double {
+        PangoLayout *l = pango_cairo_create_layout(tmpCr);
+        pango_cairo_context_set_font_options(pango_layout_get_context(l), fontOpts);
+        PangoFontDescription *fd = pango_font_description_from_string(fontStr);
+        pango_font_description_set_absolute_size(fd, px * PANGO_SCALE);
+        pango_layout_set_font_description(l, fd);
+        pango_layout_set_text(l, txt.c_str(), -1);
+        pango_cairo_update_layout(tmpCr, l);
+        PangoRectangle ink{}, log{};
+        pango_layout_get_pixel_extents(l, &ink, &log);
+        pango_font_description_free(fd);
+        g_object_unref(l);
+        return static_cast<double>(ink.width);
+    };
+
     auto opticalMidY = [&](cairo_t *targetCr, PangoFontDescription *fd, PangoLayout *targetLayout) {
         PangoLayout *ref = pango_cairo_create_layout(targetCr);
         pango_cairo_context_set_font_options(pango_layout_get_context(ref), fontOpts);
         pango_layout_set_font_description(ref, fd);
-        pango_layout_set_text(ref, useChinese_ ? "中" : "Hx", -1);
+        pango_layout_set_text(ref, uiStr.opticalRef, -1);
         pango_cairo_update_layout(targetCr, ref);
         PangoRectangle rInk{}, rLog{};
         pango_layout_get_pixel_extents(ref, &rInk, &rLog);
@@ -821,34 +859,33 @@ void WaylandCaretOverlay::renderCurrent() {
         return targetBase - (refBase - refMid);
     };
 
-    if (mode_ == Mode::Mini) {
-        PangoLayout *layout = pango_cairo_create_layout(tmpCr);
-        pango_cairo_context_set_font_options(pango_layout_get_context(layout), fontOpts);
-        PangoFontDescription *fd = pango_font_description_from_string("Sans Medium");
-        pango_font_description_set_absolute_size(fd, 11.5 * PANGO_SCALE);
-        pango_layout_set_font_description(layout, fd);
-        pango_layout_set_text(layout, text_.c_str(), -1);
-        pango_cairo_update_layout(tmpCr, layout);
-        PangoRectangle ink{}, logical{};
-        pango_layout_get_pixel_extents(layout, &ink, &logical);
-        pango_font_description_free(fd);
-        g_object_unref(layout);
+    double doneW = 52.0;
+    double cancelW = 58.0;
 
-        cardW = std::max(96, 23 + ink.width + 13);
+    if (mode_ == Mode::Mini) {
+        double miniW = measureInkWidth("Sans Medium", 11.5, text_);
+        cardW = std::max(96, static_cast<int>(std::ceil(23.0 + miniW + 14.0)));
         cardH = 28;
         radius = cardH * 0.5;
     } else {
+        doneW = std::max(46.0, std::ceil(measureInkWidth("Sans Medium", 11.5, uiStr.done)) + 22.0);
+        cancelW = std::max(46.0, std::ceil(measureInkWidth("Sans Medium", 11.5, uiStr.cancel)) + 22.0);
+
         size_t chars = utf8CharCount(text_);
+        headerLeft = (chars == 0) ? std::string(uiStr.listening)
+                                  : (std::to_string(chars) + uiStr.charsSuffix);
+        const double headerLeftW = std::ceil(measureInkWidth("Sans Medium", 11.5, headerLeft));
+        const int minHeaderCardW =
+            static_cast<int>(std::ceil(24.0 + headerLeftW + 18.0 + doneW + 6.0 + cancelW + 9.0));
+        const int minCardW = std::max(246, minHeaderCardW);
+
         if (chars == 0) {
-            headerLeft = useChinese_ ? "聆听中…" : "Listening…";
-            cardW = useChinese_ ? 246 : 264;
+            cardW = minCardW;
             cardH = 40;
             maxScroll_ = 0.0;
             scrollOffset_ = 0.0;
             radius = 20.0;
         } else {
-            headerLeft = useChinese_ ? (std::to_string(chars) + " 字")
-                                     : (std::to_string(chars) + " chars");
             displayText = utf8TailChars(text_, 1800);
             if (chars <= 48) {
                 bodyFontPx = 15.5;
@@ -861,8 +898,7 @@ void WaylandCaretOverlay::renderCurrent() {
                 bodyFixedLineH = 17.5;
             }
 
-            const int maxCardW = 460;
-            const int minCardW = useChinese_ ? 246 : 264;
+            const int maxCardW = std::max(460, minCardW);
             const int horizPad = 24;
             const int maxTextW = maxCardW - horizPad;
 
@@ -1050,10 +1086,8 @@ void WaylandCaretOverlay::renderCurrent() {
         pango_font_description_free(metaFd);
         g_object_unref(metaL);
 
-        // Clickable pill buttons: [Done] [Cancel] / [完成] [取消]
+        // Clickable pill buttons dynamically sized to fit any locale
         const double btnH = 24.0;
-        const double cancelW = useChinese_ ? 46.0 : 58.0;
-        const double doneW = useChinese_ ? 50.0 : 52.0;
         const double gap = 6.0;
         const double btnY = headerCenterY - btnH * 0.5;
         const double cancelX = pad + cardW - 9.0 - cancelW;
@@ -1100,10 +1134,8 @@ void WaylandCaretOverlay::renderCurrent() {
             g_object_unref(bl);
         };
 
-        drawPillButton(doneBtnRect_, useChinese_ ? "完成" : "Done", true,
-                       hoverBtn_ == HoverBtn::Done);
-        drawPillButton(cancelBtnRect_, useChinese_ ? "取消" : "Cancel", false,
-                       hoverBtn_ == HoverBtn::Cancel);
+        drawPillButton(doneBtnRect_, uiStr.done, true, hoverBtn_ == HoverBtn::Done);
+        drawPillButton(cancelBtnRect_, uiStr.cancel, false, hoverBtn_ == HoverBtn::Cancel);
 
         if (!displayText.empty()) {
             PangoLayout *body = pango_cairo_create_layout(cr);

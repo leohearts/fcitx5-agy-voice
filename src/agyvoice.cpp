@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -65,26 +66,102 @@ std::string backendScriptPath() {
     return dataDir() + "/scripts/agy_voice_backend.py";
 }
 
-bool resolveUseChinese(const std::string &overrideLang) {
-    auto startsWithZh = [](const std::string &v) {
-        return v.size() >= 2 && (v[0] == 'z' || v[0] == 'Z') && (v[1] == 'h' || v[1] == 'H');
+struct AddonStrings {
+    const char *startFailed;
+    const char *listeningHint;
+    const char *commFailed;
+    const char *processing;
+    const char *finalizing;
+    const char *backendExited;
+    const char *voiceErrorPrefix;
+};
+
+const AddonStrings &addonStrings(UiLang lang) {
+    static constexpr AddonStrings kTable[] = {
+        /* En */ {
+            "Failed to start voice backend",
+            "🎤 Listening... (Space/Enter: Done · Esc: Cancel)",
+            "Failed to communicate with voice backend",
+            "Processing…",
+            "🎤 Finalizing...",
+            "Voice backend exited",
+            "Voice error: ",
+        },
+        /* Zh */ {
+            "Antigravity 语音后端启动失败",
+            "🎤 录音中... (空格/回车 结束 / Esc 取消)",
+            "Antigravity 语音后端通信失败",
+            "处理中…",
+            "🎤 正在完成识别...",
+            "Antigravity 语音后端已退出",
+            "语音错误: ",
+        },
+        /* Es */ {
+            "No se pudo iniciar el servicio de voz",
+            "🎤 Escuchando... (Espacio/Enter: Listo · Esc: Cancelar)",
+            "Error al comunicarse con el servicio de voz",
+            "Procesando…",
+            "🎤 Finalizando...",
+            "El servicio de voz se detuvo",
+            "Error de voz: ",
+        },
+        /* Ja */ {
+            "音声バックエンドの起動に失敗しました",
+            "🎤 聞き取り中... (Space/Enter: 完了 · Esc: キャンセル)",
+            "音声バックエンドとの通信に失敗しました",
+            "処理中…",
+            "🎤 認識を完了しています...",
+            "音声バックエンドが終了しました",
+            "音声エラー: ",
+        },
+        /* Ru */ {
+            "Не удалось запустить службу голосового ввода",
+            "🎤 Слушаю... (Пробел/Enter: Готово · Esc: Отмена)",
+            "Ошибка связи со службой голосового ввода",
+            "Обработка…",
+            "🎤 Завершение распознавания...",
+            "Служба голосового ввода завершилась",
+            "Ошибка голоса: ",
+        },
     };
-    auto startsWithEn = [](const std::string &v) {
-        return v.size() >= 2 && (v[0] == 'e' || v[0] == 'E') && (v[1] == 'n' || v[1] == 'N');
-    };
-    if (startsWithZh(overrideLang)) {
-        return true;
+    size_t idx = static_cast<size_t>(lang);
+    return kTable[idx < 5 ? idx : 0];
+}
+
+UiLang matchUiLang(const std::string &raw, bool &matched) {
+    std::string s;
+    s.reserve(raw.size());
+    for (unsigned char c : raw) {
+        if (c == ':') {
+            break;
+        }
+        s.push_back(static_cast<char>(std::tolower(c)));
     }
-    if (startsWithEn(overrideLang)) {
-        return false;
+    matched = true;
+    if (s.rfind("zh", 0) == 0) return UiLang::Zh;
+    if (s.rfind("es", 0) == 0) return UiLang::Es;
+    if (s.rfind("ja", 0) == 0 || s.rfind("jp", 0) == 0) return UiLang::Ja;
+    if (s.rfind("ru", 0) == 0) return UiLang::Ru;
+    if (s.rfind("en", 0) == 0) return UiLang::En;
+    matched = false;
+    return UiLang::En;
+}
+
+UiLang resolveUiLang(const std::string &overrideLang) {
+    bool ok = false;
+    if (!overrideLang.empty() && overrideLang != "auto") {
+        UiLang l = matchUiLang(overrideLang, ok);
+        if (ok) {
+            return l;
+        }
     }
     for (const char *key : {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"}) {
         const char *val = std::getenv(key);
         if (val && *val) {
-            return startsWithZh(val);
+            return matchUiLang(val, ok);
         }
     }
-    return false;
+    return UiLang::En;
 }
 
 std::string escapeField(const std::string &s) {
@@ -279,7 +356,7 @@ private:
         wlCreatedConn_ = wl->call<fcitx::IWaylandModule::addConnectionCreatedCallback>(
             [this](const std::string &, wl_display *display, fcitx::FocusGroup *) {
                 waylandOverlay_.attachDisplay(display);
-                waylandOverlay_.setUseChinese(useChinese_);
+                waylandOverlay_.setLanguage(uiLang_);
                 waylandOverlay_.setAppearance(overlayOpacity_, overlayBlur_);
             });
         wlClosedConn_ = wl->call<fcitx::IWaylandModule::addConnectionClosedCallback>(
@@ -311,8 +388,8 @@ private:
         showFloatingUI_ = readJsonBoolField(settingsPath, "show_floating_ui", true);
         overlayOpacity_ = readJsonDoubleField(settingsPath, "overlay_opacity", 0.92);
         overlayBlur_ = readJsonBoolField(settingsPath, "overlay_blur", false);
-        useChinese_ = resolveUseChinese(trim(readJsonStringField(settingsPath, "language")));
-        waylandOverlay_.setUseChinese(useChinese_);
+        uiLang_ = resolveUiLang(trim(readJsonStringField(settingsPath, "language")));
+        waylandOverlay_.setLanguage(uiLang_);
         waylandOverlay_.setAppearance(overlayOpacity_, overlayBlur_);
         if (!showFloatingUI_) {
             waylandOverlay_.hide();
@@ -609,9 +686,7 @@ private:
     void startRecording(fcitx::InputContext *ic) {
         if (!ensureHelper()) {
             if (ic) {
-                instance_->showCustomInputMethodInformation(
-                    ic, useChinese_ ? "Antigravity 语音后端启动失败"
-                                    : "Failed to start voice backend");
+                instance_->showCustomInputMethodInformation(ic, addonStrings(uiLang_).startFailed);
             }
             return;
         }
@@ -627,8 +702,7 @@ private:
         if (useWaylandCaretOverlay()) {
             waylandOverlay_.showRecording("");
         } else if (ic && useNativeFcitxPanel()) {
-            updateStatusUI(ic, useChinese_ ? "🎤 录音中... (空格/回车 结束 / Esc 取消)"
-                                           : "🎤 Listening... (Space/Enter: Done · Esc: Cancel)");
+            updateStatusUI(ic, addonStrings(uiLang_).listeningHint);
         }
 
         std::string pre, post;
@@ -649,9 +723,7 @@ private:
             waylandOverlay_.hide();
             if (ic && useNativeFcitxPanel()) {
                 clearUI(ic);
-                instance_->showCustomInputMethodInformation(
-                    ic, useChinese_ ? "Antigravity 语音后端通信失败"
-                                    : "Failed to communicate with voice backend");
+                instance_->showCustomInputMethodInformation(ic, addonStrings(uiLang_).commFailed);
             }
             recording_ = false;
             stopHelper();
@@ -665,7 +737,7 @@ private:
         recording_ = false;
         finalizing_ = true;
         if (useWaylandCaretOverlay()) {
-            waylandOverlay_.showMini(useChinese_ ? "处理中…" : "Processing…");
+            waylandOverlay_.showMini(addonStrings(uiLang_).processing);
             finalizeTimer_ = instance_->eventLoop().addTimeEvent(
                 CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 6500000ULL, 0,
                 [this](fcitx::EventSourceTime *, uint64_t) {
@@ -678,7 +750,7 @@ private:
                 });
         } else if (useNativeFcitxPanel()) {
             if (auto *ic = resolveTargetIC()) {
-                updateStatusUI(ic, useChinese_ ? "🎤 正在完成识别..." : "🎤 Finalizing...");
+                updateStatusUI(ic, addonStrings(uiLang_).finalizing);
             }
         }
         sendHelperLine("STOP\n");
@@ -747,8 +819,7 @@ private:
                         if (auto *ic = resolveTargetIC()) {
                             clearUI(ic);
                             instance_->showCustomInputMethodInformation(
-                                ic, useChinese_ ? "Antigravity 语音后端已退出"
-                                                : "Voice backend exited");
+                                ic, addonStrings(uiLang_).backendExited);
                         }
                     }
                     recording_ = false;
@@ -827,7 +898,7 @@ private:
             if (ic && useNativeFcitxPanel()) {
                 clearUI(ic);
                 instance_->showCustomInputMethodInformation(
-                    ic, (useChinese_ ? "语音错误: " : "Voice error: ") + payload);
+                    ic, std::string(addonStrings(uiLang_).voiceErrorPrefix) + payload);
             }
             activeIC_.unwatch();
         }
@@ -843,7 +914,7 @@ private:
     bool showFloatingUI_ = true;
     double overlayOpacity_ = 0.92;
     bool overlayBlur_ = false;
-    bool useChinese_ = false;
+    UiLang uiLang_ = UiLang::En;
 
     WaylandCaretOverlay waylandOverlay_;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::WaylandConnectionCreated>> wlCreatedConn_;
