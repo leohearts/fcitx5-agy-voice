@@ -1,0 +1,11 @@
+build/
+.deps/
+__pycache__/
+*.pyc
+*.pyo
+*.o
+*.so
+agyvoice.conf
+session.env
+gemini_api_key
+*.log
