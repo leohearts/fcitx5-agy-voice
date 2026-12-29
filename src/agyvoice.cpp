@@ -551,7 +551,7 @@ private:
         if (!ic) {
             return;
         }
-        if (event.check(triggerKey_)) {
+        if (event.key().check(triggerKey_)) {
             event.filterAndAccept();
             if (!recording_) {
                 startRecording(ic);
@@ -563,14 +563,14 @@ private:
         if (!recording_) {
             return;
         }
-        if (event.check(fcitx::Key(FcitxKey_space)) ||
-            event.check(fcitx::Key(FcitxKey_Return)) ||
-            event.check(fcitx::Key(FcitxKey_KP_Enter))) {
+        if (event.key().check(fcitx::Key(FcitxKey_space)) ||
+            event.key().check(fcitx::Key(FcitxKey_Return)) ||
+            event.key().check(fcitx::Key(FcitxKey_KP_Enter))) {
             event.filterAndAccept();
             stopRecording();
             return;
         }
-        if (event.check(fcitx::Key(FcitxKey_Escape))) {
+        if (event.key().check(fcitx::Key(FcitxKey_Escape))) {
             event.filterAndAccept();
             cancelRecording();
             return;
