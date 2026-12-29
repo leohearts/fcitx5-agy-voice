@@ -1,6 +1,6 @@
 # fcitx5-agy-voice
 
-A Fcitx5 module and Wayland caret-following voice overlay that brings Antigravity's context-aware streaming speech recognition (with an optional Gemini Cloud API fallback) to any Linux application.
+Context-aware voice input powered by Antigravity's local streaming speech recognition (with an optional Gemini Cloud API fallback), featuring a native Fcitx5 + Wayland caret-following overlay on Linux and lightweight tray/menu bar desktop clients for Windows and macOS.
 
 ## Why
 
@@ -40,6 +40,8 @@ This project exposes that same voice input pipeline system-wide through Fcitx5:
 
 ## Installation
 
+### Linux (Fcitx5)
+
 ```bash
 git clone https://github.com/leohearts/fcitx5-agy-voice.git
 cd fcitx5-agy-voice
@@ -55,11 +57,33 @@ cd fcitx5-agy-voice
 
 Restart Fcitx5 after installing (on KDE Plasma 6 Wayland, toggle Virtual Keyboard off and back to Fcitx5, or log out and back in).
 
-To uninstall:
+To uninstall on Linux:
 
 ```bash
 ./uninstall.sh
 ```
+
+### Windows (PowerShell)
+
+Requires Python 3.10+. No compiler, administrator privileges, or PortAudio wheels are required (audio capture uses native `winmm.dll`, text injection uses `SendInput(KEYEVENTF_UNICODE)`, and caret/context tracking uses Win32 APIs):
+
+```powershell
+git clone https://github.com/leohearts/fcitx5-agy-voice.git
+cd fcitx5-agy-voice
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+### macOS
+
+Requires Python 3.10+:
+
+```bash
+git clone https://github.com/leohearts/fcitx5-agy-voice.git
+cd fcitx5-agy-voice
+./install_macos.sh
+```
+
+Grant **Accessibility** (for `AXUIElement` caret/context reading, global hotkeys, and `CGEvent` text injection) and **Microphone** permissions to your Python binary in **System Settings -> Privacy & Security**.
 
 ## Usage
 
@@ -107,9 +131,11 @@ Settings live in `~/.config/fcitx5-agy-voice/settings.json`:
 ## Technical Notes
 
 - **Wayland caret overlay & `classicui` compatibility**: on KDE Plasma Wayland (`input-method-unstable-v1`), `fcitx5`'s `classicui` listens to `wl_pointer` / `wl_touch` on the shared `wl_display` and reads `WlSurface::userData()` from `wl_proxy_get_user_data(wl_surface)` without a null check. `WaylandCaretOverlay` assigns a static 256-byte zero-initialized guard buffer as its `wl_surface` user data so `classicui` reads `nullptr` for `userData()` and returns safely, allowing native pointer clicks and touch dragging directly on our custom overlay surface without KWin scripts or compositor-specific hacks.
-- **Compositor support**:
-  - **KDE Plasma 6 (KWin Wayland)**: native caret-following bubble via `zwp_input_panel_surface_v1` + rounded blur via `ext_background_effect_manager_v1`.
-  - **GNOME (Mutter) / Hyprland / Sway / Weston / X11**: automatically falls back to the portable PyQt6 floating pill (verified in headless Mutter, Hyprland, Sway, and Weston test environments).
+- **Platform & compositor support**:
+  - **Linux — KDE Plasma 6 (KWin Wayland)**: native caret-following bubble via `zwp_input_panel_surface_v1` + optional rounded blur via `ext_background_effect_manager_v1`.
+  - **Linux — GNOME (Mutter) / Hyprland / Sway / Weston / X11**: automatically falls back to the portable PyQt6 floating pill (verified in headless Mutter, Hyprland, Sway, and Weston test environments).
+  - **Windows 10/11**: native `winmm.dll` capture, `RegisterHotKey` + `WH_KEYBOARD_LL`, `GetGUIThreadInfo` caret tracking, `WS_EX_NOACTIVATE` floating overlay, and `SendInput(KEYEVENTF_UNICODE)` text injection (verified end-to-end in a Windows 11 VM).
+  - **macOS**: `AXUIElement` caret & window context, `CGEventTap` global hotkeys, and `CGEventKeyboardSetUnicodeString` text injection (`platform_macos.py` + `desktop_app.py`).
 
 ## License
 
