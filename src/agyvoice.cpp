@@ -292,6 +292,19 @@ private:
         return showFloatingUI_ && waylandOverlay_.isAvailable();
     }
 
+    bool useNativeFcitxPanel() const {
+        if (!showFloatingUI_) {
+            return true;
+        }
+        if (waylandOverlay_.isAvailable()) {
+            return false;
+        }
+        // On Wayland compositors without input_panel_v1 or wlr_layer_shell_v1 (e.g. GNOME Mutter),
+        // external Qt xdg_toplevel windows steal focus. Use Fcitx5's native InputPanel instead.
+        const char *wlDisp = std::getenv("WAYLAND_DISPLAY");
+        return wlDisp && *wlDisp;
+    }
+
     void loadConfig() {
         triggerKey_ = fcitx::Key("Control+Alt+M");
         std::string settingsPath = configDir() + "/settings.json";
@@ -323,25 +336,37 @@ private:
     void setupControlSocket() {
         closeControlSocket();
         std::string path = controlSocketPath();
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        if (path.size() >= sizeof(addr.sun_path)) {
+            return;
+        }
+        std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+
+        // Never unlink a control socket that is actively served by another running fcitx5 instance.
+        int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (probe >= 0) {
+            bool alive = (connect(probe, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0 ||
+                          errno == EINPROGRESS || errno == EAGAIN);
+            close(probe);
+            if (alive) {
+                return;
+            }
+        }
         unlink(path.c_str());
 
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
         if (fd < 0) {
             return;
         }
-        sockaddr_un addr{};
-        addr.sun_family = AF_UNIX;
-        if (path.size() >= sizeof(addr.sun_path)) {
-            close(fd);
-            return;
-        }
-        std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
         if (bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 ||
             listen(fd, 8) != 0) {
             close(fd);
             return;
         }
         chmod(path.c_str(), 0600);
+        struct stat st {};
+        ctrlSockInode_ = (stat(path.c_str(), &st) == 0) ? st.st_ino : 0;
         ctrlFd_ = fd;
         ctrlEvent_ = instance_->eventLoop().addIOEvent(
             ctrlFd_, fcitx::IOEventFlag::In,
@@ -356,7 +381,13 @@ private:
         if (ctrlFd_ >= 0) {
             close(ctrlFd_);
             ctrlFd_ = -1;
-            unlink(controlSocketPath().c_str());
+            std::string path = controlSocketPath();
+            struct stat st {};
+            if (ctrlSockInode_ == 0 ||
+                (stat(path.c_str(), &st) == 0 && st.st_ino == ctrlSockInode_)) {
+                unlink(path.c_str());
+            }
+            ctrlSockInode_ = 0;
         }
     }
 
@@ -401,7 +432,13 @@ private:
                 } else if (cmd == "STATUS") {
                     reply = recording_ ? "RECORDING\n" : (finalizing_ ? "FINALIZING\n" : "IDLE\n");
                 } else if (cmd == "OVERLAY") {
-                    reply = useWaylandCaretOverlay() ? "WAYLAND_CARET\n" : "NONE\n";
+                    if (showFloatingUI_ && waylandOverlay_.isCaretFollow()) {
+                        reply = "WAYLAND_CARET\n";
+                    } else if (showFloatingUI_ && waylandOverlay_.isAvailable()) {
+                        reply = "WAYLAND_LAYER\n";
+                    } else {
+                        reply = "NONE\n";
+                    }
                 } else {
                     reply = "UNKNOWN\n";
                 }
@@ -589,7 +626,7 @@ private:
 
         if (useWaylandCaretOverlay()) {
             waylandOverlay_.showRecording("");
-        } else if (ic && !showFloatingUI_) {
+        } else if (ic && useNativeFcitxPanel()) {
             updateStatusUI(ic, useChinese_ ? "🎤 录音中... (空格/回车 结束 / Esc 取消)"
                                            : "🎤 Listening... (Space/Enter: Done · Esc: Cancel)");
         }
@@ -610,7 +647,7 @@ private:
         std::string cmd = "START\t" + escapeField(pre) + "\t" + escapeField(post) + "\n";
         if (!sendHelperLine(cmd)) {
             waylandOverlay_.hide();
-            if (ic && !showFloatingUI_) {
+            if (ic && useNativeFcitxPanel()) {
                 clearUI(ic);
                 instance_->showCustomInputMethodInformation(
                     ic, useChinese_ ? "Antigravity 语音后端通信失败"
@@ -639,7 +676,7 @@ private:
                     finalizeTimer_.reset();
                     return false;
                 });
-        } else if (!showFloatingUI_) {
+        } else if (useNativeFcitxPanel()) {
             if (auto *ic = resolveTargetIC()) {
                 updateStatusUI(ic, useChinese_ ? "🎤 正在完成识别..." : "🎤 Finalizing...");
             }
@@ -652,7 +689,7 @@ private:
         finalizing_ = false;
         finalizeTimer_.reset();
         waylandOverlay_.hide();
-        if (!showFloatingUI_) {
+        if (useNativeFcitxPanel()) {
             if (auto *ic = resolveTargetIC()) {
                 clearUI(ic);
             } else if (auto *ic = activeIC_.get()) {
@@ -664,7 +701,7 @@ private:
     }
 
     void updateStatusUI(fcitx::InputContext *ic, const std::string &status) {
-        if (!ic || showFloatingUI_) {
+        if (!ic || !useNativeFcitxPanel()) {
             return;
         }
         auto &panel = ic->inputPanel();
@@ -673,7 +710,7 @@ private:
     }
 
     void updatePartialUI(fcitx::InputContext *ic, const std::string &text) {
-        if (!ic || showFloatingUI_) {
+        if (!ic || !useNativeFcitxPanel()) {
             return;
         }
         auto &panel = ic->inputPanel();
@@ -688,7 +725,7 @@ private:
     }
 
     void clearUI(fcitx::InputContext *ic) {
-        if (!ic || showFloatingUI_) {
+        if (!ic || !useNativeFcitxPanel()) {
             return;
         }
         ic->inputPanel().reset();
@@ -706,7 +743,7 @@ private:
                 if (recording_ || finalizing_) {
                     finalizeTimer_.reset();
                     waylandOverlay_.hide();
-                    if (!showFloatingUI_) {
+                    if (useNativeFcitxPanel()) {
                         if (auto *ic = resolveTargetIC()) {
                             clearUI(ic);
                             instance_->showCustomInputMethodInformation(
@@ -751,14 +788,14 @@ private:
 
         auto *ic = resolveTargetIC();
         if (kind == "STATUS") {
-            if (recording_ && !showFloatingUI_ && ic) {
+            if (recording_ && useNativeFcitxPanel() && ic) {
                 updateStatusUI(ic, payload);
             }
         } else if (kind == "PARTIAL") {
             if (recording_) {
                 if (useWaylandCaretOverlay()) {
                     waylandOverlay_.showRecording(payload);
-                } else if (!showFloatingUI_ && ic) {
+                } else if (useNativeFcitxPanel() && ic) {
                     updatePartialUI(ic, payload);
                 }
             }
@@ -787,7 +824,7 @@ private:
             if (auto *oldIc = activeIC_.get()) {
                 clearUI(oldIc);
             }
-            if (ic && !showFloatingUI_) {
+            if (ic && useNativeFcitxPanel()) {
                 clearUI(ic);
                 instance_->showCustomInputMethodInformation(
                     ic, (useChinese_ ? "语音错误: " : "Voice error: ") + payload);
@@ -814,6 +851,7 @@ private:
     std::unique_ptr<fcitx::EventSourceTime> finalizeTimer_;
 
     int ctrlFd_ = -1;
+    ino_t ctrlSockInode_ = 0;
     std::unique_ptr<fcitx::EventSourceIO> ctrlEvent_;
 
     pid_t helperPid_ = -1;

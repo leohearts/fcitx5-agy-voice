@@ -51,7 +51,7 @@ mkdir -p "$LIBDIR" "$SCRIPTS_DIR" "$ADDON_DIR" "$BIN_DIR" "$SYSTEMD_DIR" "$CFG_D
 
 install -m 755 "$SO_SRC" "$LIBDIR/libagyvoice.so"
 
-for py in i18n.py daemon_discovery.py atspi_context.py agy_voice_backend.py agy_voice_ui.py agy-voice-ctl; do
+for py in i18n.py daemon_discovery.py audio_capture.py voice_engine.py atspi_context.py agy_voice_backend.py agy_voice_ui.py agy-voice-ctl; do
   install -m 755 "$ROOT/scripts/$py" "$SCRIPTS_DIR/$py"
 done
 ln -sf "$SCRIPTS_DIR/agy-voice-ctl" "$BIN_DIR/agy-voice-ctl"

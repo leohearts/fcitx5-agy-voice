@@ -14,6 +14,8 @@ struct wp_fractional_scale_manager_v1;
 struct wp_fractional_scale_v1;
 struct ext_background_effect_manager_v1;
 struct ext_background_effect_surface_v1;
+struct zwlr_layer_shell_v1;
+struct zwlr_layer_surface_v1;
 
 class WaylandCaretOverlay {
 public:
@@ -25,6 +27,7 @@ public:
     void detachDisplay(wl_display *display);
 
     bool isAvailable() const;
+    bool isCaretFollow() const;
     void setAppearance(double opacity, bool blur);
     void setUseChinese(bool zh);
 
@@ -55,6 +58,9 @@ private:
     static void onRegistryRemove(void *data, wl_registry *registry, uint32_t name);
     static void onPreferredScale(void *data, wp_fractional_scale_v1 *scale, uint32_t scale120);
     static void onBufferRelease(void *data, wl_buffer *buffer);
+    static void onLayerConfigure(void *data, zwlr_layer_surface_v1 *surf, uint32_t serial,
+                                 uint32_t width, uint32_t height);
+    static void onLayerClosed(void *data, zwlr_layer_surface_v1 *surf);
 
     static void onSeatCapabilities(void *data, wl_seat *seat, uint32_t caps);
     static void onSeatName(void *data, wl_seat *seat, const char *name);
@@ -100,12 +106,17 @@ private:
     wl_pointer *pointer_ = nullptr;
     wl_touch *touch_ = nullptr;
     zwp_input_panel_v1 *inputPanel_ = nullptr;
+    zwlr_layer_shell_v1 *layerShell_ = nullptr;
     wp_viewporter *viewporter_ = nullptr;
     wp_fractional_scale_manager_v1 *fracScaleMgr_ = nullptr;
     ext_background_effect_manager_v1 *bgEffectMgr_ = nullptr;
 
     wl_surface *surface_ = nullptr;
     zwp_input_panel_surface_v1 *panelSurface_ = nullptr;
+    zwlr_layer_surface_v1 *layerSurface_ = nullptr;
+    bool layerConfigured_ = false;
+    int layerW_ = 0;
+    int layerH_ = 0;
     wp_viewport *viewport_ = nullptr;
     wp_fractional_scale_v1 *fracScale_ = nullptr;
     ext_background_effect_surface_v1 *bgEffect_ = nullptr;

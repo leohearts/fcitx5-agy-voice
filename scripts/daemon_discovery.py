@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Auto-discover the active local Antigravity language_server endpoint and CSRF token."""
+"""Cross-platform auto-discovery for the local Antigravity language_server daemon."""
 
+import ctypes
 import json
 import os
 import socket
+import sys
 from pathlib import Path
 
 DAEMON_DIR = Path.home() / ".gemini" / "antigravity" / "daemon"
@@ -13,6 +15,20 @@ CONFIG_DIR = Path.home() / ".config" / "fcitx5-agy-voice"
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
+    if sys.platform == "win32":
+        SYNCHRONIZE = 0x00100000
+        WAIT_TIMEOUT = 0x00000102
+        try:
+            k32 = ctypes.windll.kernel32
+            handle = k32.OpenProcess(SYNCHRONIZE, False, int(pid))
+            if not handle:
+                return False
+            try:
+                return k32.WaitForSingleObject(handle, 0) == WAIT_TIMEOUT
+            finally:
+                k32.CloseHandle(handle)
+        except Exception:
+            return False
     try:
         os.kill(pid, 0)
         return True
@@ -22,7 +38,7 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
-def _tcp_reachable(host: str, port: int, timeout: float = 0.2) -> bool:
+def _tcp_reachable(host: str, port: int, timeout: float = 0.25) -> bool:
     if port <= 0 or port > 65535:
         return False
     try:
@@ -52,7 +68,7 @@ def _load_session_env() -> dict[str, str]:
 
 
 def discover_antigravity_daemon() -> tuple[str, str, str]:
-    """Return (address '127.0.0.1:port', csrf_token, safe_source_description).
+    """Return (address 'host:port', csrf_token, safe_source_description).
 
     Never includes the token in safe_source_description.
     """

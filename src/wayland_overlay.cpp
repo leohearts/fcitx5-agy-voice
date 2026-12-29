@@ -15,6 +15,12 @@
 #ifdef HAVE_EXT_BACKGROUND_EFFECT
 #include "ext-background-effect-v1-client-protocol.h"
 #endif
+#ifdef HAVE_WLR_LAYER_SHELL
+#include "xdg-shell-client-protocol.h"
+#define namespace wl_namespace
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#undef namespace
+#endif
 #include "fractional-scale-v1-client-protocol.h"
 #include "input-method-unstable-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -123,6 +129,13 @@ void WaylandCaretOverlay::onRegistryGlobal(void *data, wl_registry *registry, ui
     } else if (std::strcmp(interface, ext_background_effect_manager_v1_interface.name) == 0) {
         self->bgEffectMgr_ = static_cast<ext_background_effect_manager_v1 *>(
             wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, 1u));
+#endif
+#ifdef HAVE_WLR_LAYER_SHELL
+    } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0 &&
+               !self->layerShell_) {
+        self->layerShell_ = static_cast<zwlr_layer_shell_v1 *>(
+            wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface,
+                             std::min(version, 4u)));
 #endif
     }
 }
@@ -442,13 +455,11 @@ void WaylandCaretOverlay::attachDisplay(wl_display *display) {
         WaylandCaretOverlay::onRegistryRemove,
     };
     wl_registry_add_listener(registry_, &kRegListener, this);
-    wl_display_roundtrip(display_);
-    // Second roundtrip delivers wl_seat capabilities so wl_pointer is ready immediately.
-    if (isAvailable()) {
-        wl_display_roundtrip(display_);
-    } else {
-        cleanupDisplay();
-    }
+    // Do NOT call wl_display_roundtrip() here: attachDisplay() runs during Fcitx5's
+    // AddonManager::load(), where synchronous dispatch can re-enter WaylandIM activation
+    // before Instance::initialize() completes. Fcitx5's Wayland loop dispatches globals
+    // and seat capabilities asynchronously right after startup.
+    wl_display_flush(display_);
 }
 
 void WaylandCaretOverlay::detachDisplay(wl_display *display) {
@@ -458,7 +469,33 @@ void WaylandCaretOverlay::detachDisplay(wl_display *display) {
 }
 
 bool WaylandCaretOverlay::isAvailable() const {
-    return display_ && compositor_ && shm_ && inputPanel_;
+    return display_ && compositor_ && shm_ && (inputPanel_ != nullptr || layerShell_ != nullptr);
+}
+
+bool WaylandCaretOverlay::isCaretFollow() const {
+    return isAvailable() && inputPanel_ != nullptr;
+}
+
+void WaylandCaretOverlay::onLayerConfigure(void *data, zwlr_layer_surface_v1 *surf,
+                                           uint32_t serial, uint32_t, uint32_t) {
+#ifdef HAVE_WLR_LAYER_SHELL
+    auto *self = static_cast<WaylandCaretOverlay *>(data);
+    zwlr_layer_surface_v1_ack_configure(surf, serial);
+    bool first = !self->layerConfigured_;
+    self->layerConfigured_ = true;
+    if (first && self->mode_ != Mode::Hidden && self->surface_) {
+        self->renderCurrent();
+    }
+#else
+    (void)data;
+    (void)surf;
+    (void)serial;
+#endif
+}
+
+void WaylandCaretOverlay::onLayerClosed(void *data, zwlr_layer_surface_v1 *) {
+    auto *self = static_cast<WaylandCaretOverlay *>(data);
+    self->cleanupSurface();
 }
 
 void WaylandCaretOverlay::setAppearance(double opacity, bool blur) {
@@ -486,10 +523,34 @@ void WaylandCaretOverlay::ensureSurface() {
     }
     wl_surface_set_user_data(surface_, gZeroSurfaceGuard);
 
-    panelSurface_ = zwp_input_panel_v1_get_input_panel_surface(inputPanel_, surface_);
-    if (panelSurface_) {
-        zwp_input_panel_surface_v1_set_overlay_panel(panelSurface_);
+    if (inputPanel_) {
+        panelSurface_ = zwp_input_panel_v1_get_input_panel_surface(inputPanel_, surface_);
+        if (panelSurface_) {
+            zwp_input_panel_surface_v1_set_overlay_panel(panelSurface_);
+        }
     }
+#ifdef HAVE_WLR_LAYER_SHELL
+    else if (layerShell_) {
+        layerConfigured_ = false;
+        layerW_ = 0;
+        layerH_ = 0;
+        layerSurface_ = zwlr_layer_shell_v1_get_layer_surface(
+            layerShell_, surface_, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
+            "fcitx5-agy-voice");
+        if (layerSurface_) {
+            static const zwlr_layer_surface_v1_listener kLayerListener = {
+                WaylandCaretOverlay::onLayerConfigure,
+                WaylandCaretOverlay::onLayerClosed,
+            };
+            zwlr_layer_surface_v1_add_listener(layerSurface_, &kLayerListener, this);
+            zwlr_layer_surface_v1_set_anchor(layerSurface_, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM);
+            zwlr_layer_surface_v1_set_margin(layerSurface_, 0, 0, 18, 0);
+            zwlr_layer_surface_v1_set_exclusive_zone(layerSurface_, 0);
+            zwlr_layer_surface_v1_set_keyboard_interactivity(
+                layerSurface_, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+        }
+    }
+#endif
 
     if (viewporter_) {
         viewport_ = wp_viewporter_get_viewport(viewporter_, surface_);
@@ -589,6 +650,15 @@ void WaylandCaretOverlay::cleanupSurface() {
         zwp_input_panel_surface_v1_destroy(panelSurface_);
         panelSurface_ = nullptr;
     }
+#ifdef HAVE_WLR_LAYER_SHELL
+    if (layerSurface_) {
+        zwlr_layer_surface_v1_destroy(layerSurface_);
+        layerSurface_ = nullptr;
+    }
+    layerConfigured_ = false;
+    layerW_ = 0;
+    layerH_ = 0;
+#endif
     if (surface_) {
         wl_surface_destroy(surface_);
         surface_ = nullptr;
@@ -632,6 +702,12 @@ void WaylandCaretOverlay::cleanupDisplay() {
         zwp_input_panel_v1_destroy(inputPanel_);
         inputPanel_ = nullptr;
     }
+#ifdef HAVE_WLR_LAYER_SHELL
+    if (layerShell_) {
+        zwlr_layer_shell_v1_destroy(layerShell_);
+        layerShell_ = nullptr;
+    }
+#endif
     if (shm_) {
         wl_shm_destroy(shm_);
         shm_ = nullptr;
@@ -841,6 +917,24 @@ void WaylandCaretOverlay::renderCurrent() {
 
     const int logicalW = cardW + pad * 2;
     const int logicalH = cardH + pad * 2;
+
+#ifdef HAVE_WLR_LAYER_SHELL
+    if (layerSurface_) {
+        if (layerW_ != logicalW || layerH_ != logicalH) {
+            layerW_ = logicalW;
+            layerH_ = logicalH;
+            zwlr_layer_surface_v1_set_size(layerSurface_, static_cast<uint32_t>(logicalW),
+                                           static_cast<uint32_t>(logicalH));
+        }
+        if (!layerConfigured_) {
+            cairo_font_options_destroy(fontOpts);
+            wl_surface_commit(surface_);
+            wl_display_flush(display_);
+            return;
+        }
+    }
+#endif
+
     const int bufW = std::max(1, static_cast<int>(std::lround(logicalW * scale)));
     const int bufH = std::max(1, static_cast<int>(std::lround(logicalH * scale)));
     const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, bufW);
