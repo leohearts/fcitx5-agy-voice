@@ -43,9 +43,15 @@ class WavFileCapture(AudioCapture):
         if self._stopped.is_set() or self._wf is None:
             return b""
         frames = self._wf.readframes(CHUNK_BYTES // 2)
-        if not frames:
+        time.sleep(0.095)
+        if self._stopped.is_set():
             return b""
-        time.sleep(0.05)
+        if not frames:
+            # Keep streaming silence after the clip ends, just like an open microphone,
+            # until the user clicks Done / presses Space / cancels.
+            return b"\x00" * CHUNK_BYTES
+        if len(frames) < CHUNK_BYTES:
+            frames += b"\x00" * (CHUNK_BYTES - len(frames))
         return frames
 
     def stop(self) -> None:

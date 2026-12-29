@@ -32,6 +32,12 @@ FS_XML="$(find_xml \
 BG_XML="$(find_xml \
   "$WL_PROTO_DIR/staging/ext-background-effect/ext-background-effect-v1.xml" \
   "/usr/share/wayland-protocols/staging/ext-background-effect/ext-background-effect-v1.xml" || true)"
+XDG_XML="$(find_xml \
+  "$WL_PROTO_DIR/stable/xdg-shell/xdg-shell.xml" \
+  "/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml" || true)"
+WLR_LS_XML="$(find_xml \
+  "$ROOT/protocols/wlr-layer-shell-unstable-v1.xml" \
+  "/usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml" || true)"
 
 gen_proto() {
   local xml="$1" name="$2"
@@ -53,6 +59,13 @@ if [[ -n "$BG_XML" ]]; then
   gen_proto "$BG_XML" "ext-background-effect-v1"
   PROTO_OBJS+=("$BUILD/ext-background-effect-v1-protocol.o")
   EXTRA_DEFS+=("-DHAVE_EXT_BACKGROUND_EFFECT")
+fi
+if [[ -n "$XDG_XML" && -n "$WLR_LS_XML" ]]; then
+  gen_proto "$XDG_XML" "xdg-shell"
+  PROTO_OBJS+=("$BUILD/xdg-shell-protocol.o")
+  gen_proto "$WLR_LS_XML" "wlr-layer-shell-unstable-v1"
+  PROTO_OBJS+=("$BUILD/wlr-layer-shell-unstable-v1-protocol.o")
+  EXTRA_DEFS+=("-DHAVE_WLR_LAYER_SHELL")
 fi
 
 # Resolve Fcitx5 & Pango/Cairo compiler/linker flags (supports system pkg-config or local .deps/sysroot)

@@ -225,7 +225,7 @@ def save_settings(cfg: dict) -> None:
 
 
 def has_wayland_caret_overlay() -> bool:
-    return send_ctrl("OVERLAY") == "WAYLAND_CARET"
+    return send_ctrl("OVERLAY") in ("WAYLAND_CARET", "WAYLAND_LAYER")
 
 
 class EvdevMouseMonitor(QObject):
@@ -680,6 +680,7 @@ class RecordingPill(QWidget):
             sz = QSize(target_w, 54 + text_h + 4)
 
         self.layout().activate()
+        sz = QSize(max(sz.width(), self.sizeHint().width() + 8), sz.height())
         self.setFixedSize(sz)
         WAYLAND_FX.update_size(self, self._lsw, sz, margin_bottom=18)
         WAYLAND_FX.set_blur(self, self._blur, QRect(6, 6, sz.width() - 12, sz.height() - 12), 16)
@@ -691,6 +692,7 @@ class RecordingPill(QWidget):
         self.transcript.hide()
         sz = QSize(184, 50)
         self.layout().activate()
+        sz = QSize(max(sz.width(), self.sizeHint().width() + 8), sz.height())
         self.setFixedSize(sz)
         WAYLAND_FX.update_size(self, self._lsw, sz, margin_bottom=18)
         WAYLAND_FX.set_blur(self, self._blur, QRect(6, 6, sz.width() - 12, sz.height() - 12), 16)
@@ -901,15 +903,24 @@ class VoiceTrayApp:
             self._state = "idle"
             self.tray.setIcon(self.icon_idle)
 
+    def _can_show_qt_overlay(self, cfg: dict) -> bool:
+        if not cfg.get("show_floating_ui", True) or self._caret_overlay_active:
+            return False
+        # On Wayland without input_panel_v1 / wlr_layer_shell_v1 (e.g. GNOME Mutter),
+        # an xdg_toplevel window steals keyboard focus from the target input field.
+        if self.app.platformName() == "wayland":
+            return False
+        return True
+
     def _on_click_done(self) -> None:
         cfg = load_settings()
         self._state = "finalizing"
         self.pill.hide_and_reset()
-        if cfg.get("show_floating_ui", True) and not self._caret_overlay_active:
+        if self._can_show_qt_overlay(cfg):
             self.mini.show_mini(
                 tr("processing", self.lang),
                 auto_hide_ms=6500,
-                blur=bool(cfg.get("overlay_blur", True)),
+                blur=bool(cfg.get("overlay_blur", False)),
             )
         send_ctrl_async("STOP")
 
@@ -918,11 +929,11 @@ class VoiceTrayApp:
         self._state = "cancelling"
         self.tray.setIcon(self.icon_idle)
         self.pill.hide_and_reset()
-        if cfg.get("show_floating_ui", True) and not self._caret_overlay_active:
+        if self._can_show_qt_overlay(cfg):
             self.mini.show_mini(
                 tr("cancelled", self.lang),
                 auto_hide_ms=320,
-                blur=bool(cfg.get("overlay_blur", True)),
+                blur=bool(cfg.get("overlay_blur", False)),
             )
         send_ctrl_async("CANCEL")
 
@@ -1022,7 +1033,7 @@ class VoiceTrayApp:
                 self._caret_overlay_active = has_wayland_caret_overlay()
                 self.mini.dismiss()
                 self.tray.setIcon(self.icon_rec)
-                if show_ui and not self._caret_overlay_active:
+                if self._can_show_qt_overlay(cfg):
                     self.pill.apply_appearance(opacity, blur)
                     self.pill.reset_compact()
                     self.pill.show_message(text or tr("listening", self.lang))
@@ -1032,14 +1043,14 @@ class VoiceTrayApp:
                 if self._state != "recording":
                     continue
                 self.tray.setIcon(self.icon_rec)
-                if show_ui and not self._caret_overlay_active:
+                if self._can_show_qt_overlay(cfg):
                     self.pill.show_message(text)
             elif kind == "finalizing":
                 if self._state == "cancelling":
                     continue
                 self._state = "finalizing"
                 self.pill.hide_and_reset()
-                if show_ui and not self._caret_overlay_active:
+                if self._can_show_qt_overlay(cfg):
                     self.mini.show_mini(
                         tr("processing", self.lang), auto_hide_ms=6500, blur=blur
                     )
@@ -1047,7 +1058,7 @@ class VoiceTrayApp:
                 self._state = "idle"
                 self.tray.setIcon(self.icon_idle)
                 self.pill.hide_and_reset()
-                if show_ui:
+                if self._can_show_qt_overlay(cfg):
                     self.mini.show_mini(
                         text or tr("error", self.lang), auto_hide_ms=2600, blur=blur
                     )
@@ -1072,6 +1083,9 @@ class VoiceTrayApp:
 
 def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    # Never register this companion UI as an Fcitx5 input context (prevents stealing commit target).
+    os.environ["QT_IM_MODULE"] = ""
+    os.environ["QT_IM_MODULES"] = ""
     WAYLAND_FX.enable_before_app()
     app = QApplication(sys.argv)
     # Prevent LayerShellQt's QT_WAYLAND_SHELL_INTEGRATION=layer-shell from leaking to child apps.
