@@ -25,7 +25,6 @@ fi
 
 SCRIPTS_DIR="$XDG_DATA/fcitx5-agy-voice/scripts"
 ADDON_DIR="$XDG_DATA/fcitx5/addon"
-APPS_DIR="$XDG_DATA/applications"
 BIN_DIR="$HOME/.local/bin"
 SYSTEMD_DIR="$XDG_CONFIG/systemd/user"
 CFG_DIR="$XDG_CONFIG/fcitx5-agy-voice"
@@ -48,7 +47,7 @@ if [[ -z "$SO_SRC" ]]; then
   SO_SRC="$ROOT/build/libagyvoice.so"
 fi
 
-mkdir -p "$LIBDIR" "$SCRIPTS_DIR" "$ADDON_DIR" "$APPS_DIR" "$BIN_DIR" "$SYSTEMD_DIR" "$CFG_DIR"
+mkdir -p "$LIBDIR" "$SCRIPTS_DIR" "$ADDON_DIR" "$BIN_DIR" "$SYSTEMD_DIR" "$CFG_DIR"
 
 install -m 755 "$SO_SRC" "$LIBDIR/libagyvoice.so"
 
@@ -62,12 +61,6 @@ chmod 644 "$ADDON_DIR/agyvoice.conf"
 
 sed "s|@SCRIPTS_DIR@|$SCRIPTS_DIR|g" "$ROOT/agy-voice-ui.service.in" > "$SYSTEMD_DIR/agy-voice-ui.service"
 chmod 644 "$SYSTEMD_DIR/agy-voice-ui.service"
-
-if [[ -f "$ROOT/fcitx5-agy-voice-settings.desktop.in" ]]; then
-  sed "s|@BIN_PATH@|$BIN_DIR/agy-voice-ctl|g" "$ROOT/fcitx5-agy-voice-settings.desktop.in" \
-    > "$APPS_DIR/fcitx5-agy-voice-settings.desktop"
-  chmod 644 "$APPS_DIR/fcitx5-agy-voice-settings.desktop"
-fi
 
 if command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1; then
   systemctl --user daemon-reload
@@ -86,7 +79,6 @@ echo "  Addon:   $LIBDIR/libagyvoice.so"
 echo "  Config:  $ADDON_DIR/agyvoice.conf"
 echo "  Scripts: $SCRIPTS_DIR"
 echo "  CLI:     $BIN_DIR/agy-voice-ctl"
-echo "  App:     $APPS_DIR/fcitx5-agy-voice-settings.desktop"
 echo "  Service: $SYSTEMD_DIR/agy-voice-ui.service"
 
 if [[ ${#MISSING[@]} -gt 0 ]]; then

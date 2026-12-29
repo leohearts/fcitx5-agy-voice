@@ -23,7 +23,6 @@ for f in i18n.py daemon_discovery.py audio_capture.py voice_engine.py atspi_cont
 done
 cp -a "$ROOT/build.sh" "$ROOT/install.sh" "$ROOT/uninstall.sh" \
       "$ROOT/agyvoice.conf.in" "$ROOT/agy-voice-ui.service.in" \
-      "$ROOT/fcitx5-agy-voice-settings.desktop.in" \
       "$ROOT/README.md" "$ROOT/LICENSE" "$STAGE_LINUX/"
 
 LINUX_TAR="${PKG_NAME}-${VERSION}-linux-${ARCH}.tar.gz"

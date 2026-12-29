@@ -25,14 +25,9 @@ from PyQt6.QtCore import QMargins, QObject, QRect, QSize, QSocketNotifier, Qt, Q
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPainterPath, QPixmap, QRegion
 from PyQt6.QtWidgets import (
     QApplication,
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPushButton,
     QSystemTrayIcon,
@@ -851,10 +846,6 @@ class VoiceTrayApp:
 
         menu.addSeparator()
 
-        act_open_settings = QAction(tr("menu_open_settings", self.lang), menu)
-        act_open_settings.triggered.connect(self._open_settings_dialog)
-        menu.addAction(act_open_settings)
-
         act_phrases = QAction(tr("menu_phrases", self.lang), menu)
         act_phrases.triggered.connect(self._open_phrases)
         menu.addAction(act_phrases)
@@ -1006,15 +997,6 @@ class VoiceTrayApp:
             self.pill.hide_and_reset()
             self.mini.dismiss()
 
-    def _open_settings_dialog(self) -> None:
-        env = os.environ.copy()
-        env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
-        subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--settings"],
-            env=env,
-            start_new_session=True,
-        )
-
     def _open_phrases(self) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         if not PHRASES_FILE.exists():
@@ -1104,150 +1086,8 @@ class VoiceTrayApp:
                 pass
 
 
-class SettingsDialog(QDialog):
-    """Standalone light-themed settings window for trayless desktops (e.g. stock GNOME)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._cfg = load_settings()
-        self.lang = resolve_lang(self._cfg)
-        self.setWindowTitle(tr("settings_title", self.lang))
-        self.setWindowIcon(make_tray_icon(False))
-        self.setMinimumWidth(430)
-        self.setStyleSheet(
-            """
-            QDialog { background-color: #ffffff; color: #0f172a; }
-            QLabel { color: #1e293b; font-size: 13px; }
-            QLineEdit, QComboBox {
-                background-color: #f8fafc; color: #0f172a;
-                border: 1px solid #cbd5e1; border-radius: 7px;
-                padding: 5px 9px; font-size: 13px;
-            }
-            QCheckBox { color: #0f172a; font-size: 13px; spacing: 8px; }
-            QPushButton {
-                background-color: #f1f5f9; color: #1e293b;
-                border: 1px solid #cbd5e1; border-radius: 8px;
-                padding: 6px 12px; font-size: 12px; font-weight: 500;
-            }
-            QPushButton:hover { background-color: #e2e8f0; }
-            QPushButton#primaryBtn {
-                background-color: #2563eb; color: #ffffff; border: none; font-weight: 600;
-            }
-            QPushButton#primaryBtn:hover { background-color: #1d4ed8; }
-            """
-        )
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(12)
-
-        form = QFormLayout()
-        form.setSpacing(10)
-
-        self.prov_combo = QComboBox()
-        for key, val in [("prov_auto", "auto"), ("prov_agy", "antigravity"), ("prov_gemini", "gemini_api")]:
-            self.prov_combo.addItem(tr(key, self.lang), val)
-        self.prov_combo.setCurrentIndex(max(0, self.prov_combo.findData(str(self._cfg.get("provider", "auto")))))
-        self.prov_combo.currentIndexChanged.connect(lambda _: self._save("provider", self.prov_combo.currentData()))
-        form.addRow(tr("menu_provider", self.lang), self.prov_combo)
-
-        self.hotkey_edit = QLineEdit(str(self._cfg.get("hotkey", "Control+Alt+M")))
-        self.hotkey_edit.editingFinished.connect(self._on_hotkey_edited)
-        form.addRow(tr("settings_hotkey", self.lang), self.hotkey_edit)
-
-        self.op_combo = QComboBox()
-        cur_op = float(self._cfg.get("overlay_opacity", 0.92))
-        op_items = [("op_50", 0.50), ("op_62", 0.62), ("op_75", 0.75), ("op_88", 0.88), ("op_95", 0.95)]
-        best_idx = min(range(len(op_items)), key=lambda i: abs(op_items[i][1] - cur_op))
-        for key, val in op_items:
-            self.op_combo.addItem(tr(key, self.lang), val)
-        self.op_combo.setCurrentIndex(best_idx)
-        self.op_combo.currentIndexChanged.connect(lambda _: self._save("overlay_opacity", float(self.op_combo.currentData())))
-        form.addRow(tr("menu_opacity", self.lang), self.op_combo)
-
-        self.mouse_combo = QComboBox()
-        for key, val in [("mouse_off", "off"), ("mouse_side", "side_buttons"), ("mouse_middle", "middle_button")]:
-            self.mouse_combo.addItem(tr(key, self.lang), val)
-        self.mouse_combo.setCurrentIndex(max(0, self.mouse_combo.findData(str(self._cfg.get("mouse_control_mode", "off")))))
-        self.mouse_combo.currentIndexChanged.connect(lambda _: self._save("mouse_control_mode", self.mouse_combo.currentData()))
-        form.addRow(tr("menu_mouse", self.lang), self.mouse_combo)
-
-        root.addLayout(form)
-
-        for key, cfg_key, default in [
-            ("menu_show_ui", "show_floating_ui", True),
-            ("menu_blur", "overlay_blur", False),
-            ("menu_silence", "auto_stop_silence", False),
-            ("menu_atspi", "context_atspi", True),
-            ("menu_debug", "debug_context", False),
-        ]:
-            cb = QCheckBox(tr(key, self.lang))
-            cb.setChecked(bool(self._cfg.get(cfg_key, default)))
-            cb.toggled.connect(lambda checked, ck=cfg_key: self._on_check(ck, checked))
-            root.addWidget(cb)
-
-        actions = QHBoxLayout()
-        btn_toggle = QPushButton(tr("menu_toggle", self.lang))
-        btn_toggle.setObjectName("primaryBtn")
-        btn_toggle.clicked.connect(lambda: send_ctrl_async("TOGGLE"))
-        actions.addWidget(btn_toggle)
-
-        btn_phrases = QPushButton(tr("menu_phrases", self.lang))
-        btn_phrases.clicked.connect(self._open_phrases)
-        actions.addWidget(btn_phrases)
-        root.addLayout(actions)
-
-        footer = QHBoxLayout()
-        btn_json = QPushButton(tr("menu_settings", self.lang))
-        btn_json.clicked.connect(lambda: (load_settings(), open_path_clean(SETTINGS_FILE)))
-        footer.addWidget(btn_json)
-
-        btn_log = QPushButton(tr("menu_debug_log", self.lang))
-        btn_log.clicked.connect(self._open_debug_log)
-        footer.addWidget(btn_log)
-
-        footer.addStretch(1)
-        btn_close = QPushButton(tr("settings_close", self.lang))
-        btn_close.clicked.connect(self.close)
-        footer.addWidget(btn_close)
-        root.addLayout(footer)
-
-    def _save(self, key: str, value) -> None:
-        cfg = load_settings()
-        cfg[key] = value
-        save_settings(cfg)
-
-    def _on_hotkey_edited(self) -> None:
-        hk = self.hotkey_edit.text().strip()
-        if hk:
-            self._save("hotkey", hk)
-
-    def _on_check(self, key: str, checked: bool) -> None:
-        self._save(key, checked)
-        if key == "context_atspi" and checked:
-            threading.Thread(target=ensure_a11y_enabled, daemon=True).start()
-
-    def _open_phrases(self) -> None:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        if not PHRASES_FILE.exists():
-            PHRASES_FILE.write_text("# One custom term per line\nfcitx5\nZrythm\nKWin\n", encoding="utf-8")
-        open_path_clean(PHRASES_FILE)
-
-    def _open_debug_log(self) -> None:
-        CONTEXT_DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
-        if not CONTEXT_DEBUG_LOG.exists():
-            CONTEXT_DEBUG_LOG.write_text("# Context debug log (also mirrored to journalctl --user -t agy-voice-context)\n", encoding="utf-8")
-        open_path_clean(CONTEXT_DEBUG_LOG)
-
-
 def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    if "--settings" in sys.argv[1:]:
-        os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
-        app = QApplication(sys.argv)
-        dlg = SettingsDialog()
-        dlg.show()
-        sys.exit(app.exec())
     # Never register this companion UI as an Fcitx5 input context (prevents stealing commit target).
     os.environ["QT_IM_MODULE"] = ""
     os.environ["QT_IM_MODULES"] = ""
