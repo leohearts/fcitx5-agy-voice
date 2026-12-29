@@ -483,11 +483,26 @@ class MiniIndicator(QWidget):
             color = "#3B82F6" if self._pulse_on else "#BFDBFE"
         self.dot.setStyleSheet(f"background-color: {color}; border-radius: 3px;")
 
+    def mousePressEvent(self, event) -> None:
+        if self._is_error:
+            self.dismiss()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def show_mini(
         self, text: str = "", auto_hide_ms: int = 0, blur: bool = True, is_error: bool = False
     ) -> None:
         self._auto_hide.stop()
+        was_error = self._is_error
         self._is_error = is_error
+        if was_error != is_error:
+            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not is_error)
+            self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, not is_error)
+        self.setWindowOpacity(0.92 if is_error else 0.56)
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if is_error else Qt.CursorShape.ArrowCursor
+        )
         self.label.setText(text or tr("processing", self._lang))
         if is_error:
             self.dot.setStyleSheet("background-color: #DC2626; border-radius: 3px;")

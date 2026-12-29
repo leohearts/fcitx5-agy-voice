@@ -246,12 +246,16 @@ void WaylandCaretOverlay::updateHover(double x, double y) {
 void WaylandCaretOverlay::onPointerEnter(void *data, wl_pointer *, uint32_t, wl_surface *surface,
                                          wl_fixed_t sx, wl_fixed_t sy) {
     auto *self = static_cast<WaylandCaretOverlay *>(data);
-    if (surface != self->surface_ || self->mode_ != Mode::Recording) {
+    bool clickable =
+        (self->mode_ == Mode::Recording) || (self->mode_ == Mode::Mini && self->miniIsError_);
+    if (surface != self->surface_ || !clickable) {
         self->pointerOver_ = false;
         return;
     }
     self->pointerOver_ = true;
-    self->updateHover(wl_fixed_to_double(sx), wl_fixed_to_double(sy));
+    if (self->mode_ == Mode::Recording) {
+        self->updateHover(wl_fixed_to_double(sx), wl_fixed_to_double(sy));
+    }
 }
 
 void WaylandCaretOverlay::onPointerLeave(void *data, wl_pointer *, uint32_t, wl_surface *surface) {
@@ -274,7 +278,14 @@ void WaylandCaretOverlay::onPointerLeave(void *data, wl_pointer *, uint32_t, wl_
 void WaylandCaretOverlay::onPointerMotion(void *data, wl_pointer *, uint32_t, wl_fixed_t sx,
                                           wl_fixed_t sy) {
     auto *self = static_cast<WaylandCaretOverlay *>(data);
-    if (!self->pointerOver_ || self->mode_ != Mode::Recording) {
+    if (!self->pointerOver_) {
+        return;
+    }
+    if (self->mode_ == Mode::Mini && self->miniIsError_) {
+        self->hide();
+        return;
+    }
+    if (self->mode_ != Mode::Recording) {
         return;
     }
     double x = wl_fixed_to_double(sx);
@@ -300,7 +311,14 @@ void WaylandCaretOverlay::onPointerButton(void *data, wl_pointer *, uint32_t, ui
         self->pointerDragging_ = false;
         return;
     }
-    if (!self->pointerOver_ || self->mode_ != Mode::Recording) {
+    if (!self->pointerOver_) {
+        return;
+    }
+    if (self->mode_ == Mode::Mini && self->miniIsError_) {
+        self->hide();
+        return;
+    }
+    if (self->mode_ != Mode::Recording) {
         return;
     }
     if (self->doneBtnRect_.contains(self->pointerX_, self->pointerY_)) {
@@ -326,7 +344,14 @@ void WaylandCaretOverlay::onPointerButton(void *data, wl_pointer *, uint32_t, ui
 void WaylandCaretOverlay::onPointerAxis(void *data, wl_pointer *, uint32_t, uint32_t axis,
                                         wl_fixed_t value) {
     auto *self = static_cast<WaylandCaretOverlay *>(data);
-    if (!self->pointerOver_ || self->mode_ != Mode::Recording) {
+    if (!self->pointerOver_) {
+        return;
+    }
+    if (self->mode_ == Mode::Mini && self->miniIsError_) {
+        self->hide();
+        return;
+    }
+    if (self->mode_ != Mode::Recording) {
         return;
     }
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
@@ -342,7 +367,14 @@ void WaylandCaretOverlay::onTouchDown(void *data, wl_touch *, uint32_t, uint32_t
                                       wl_surface *surface, int32_t id, wl_fixed_t x,
                                       wl_fixed_t y) {
     auto *self = static_cast<WaylandCaretOverlay *>(data);
-    if (surface != self->surface_ || self->mode_ != Mode::Recording || self->touchActive_) {
+    if (surface != self->surface_) {
+        return;
+    }
+    if (self->mode_ == Mode::Mini && self->miniIsError_) {
+        self->hide();
+        return;
+    }
+    if (self->mode_ != Mode::Recording || self->touchActive_) {
         return;
     }
     double tx = wl_fixed_to_double(x);
@@ -1210,7 +1242,7 @@ void WaylandCaretOverlay::renderCurrent() {
         wp_viewport_set_destination(viewport_, logicalW, logicalH);
     }
     applyInputAndBlur(pad, cardW, cardH, static_cast<int>(std::lround(radius)),
-                      mode_ == Mode::Recording);
+                      mode_ == Mode::Recording || (mode_ == Mode::Mini && miniIsError_));
     wl_surface_attach(surface_, buffer, 0, 0);
     wl_surface_damage_buffer(surface_, 0, 0, bufW, bufH);
     wl_surface_commit(surface_);

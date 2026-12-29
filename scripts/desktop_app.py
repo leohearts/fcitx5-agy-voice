@@ -187,26 +187,51 @@ class MiniIndicator(QWidget):
         row.addWidget(self.label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         outer.addWidget(self.card)
+        self._is_error = False
         self._auto_hide = QTimer(self)
         self._auto_hide.setSingleShot(True)
         self._auto_hide.timeout.connect(self.dismiss)
         self.hide()
+
+    def mousePressEvent(self, event) -> None:
+        if self._is_error:
+            self.dismiss()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def show_mini(
         self,
         text: str = "",
         caret: tuple[int, int, int, int] | None = None,
         auto_hide_ms: int = 0,
+        is_error: bool = False,
     ) -> None:
         self._auto_hide.stop()
+        was_error = self._is_error
+        self._is_error = is_error
+        if was_error != is_error:
+            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not is_error)
+            self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, not is_error)
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if is_error else Qt.CursorShape.ArrowCursor
+        )
         self.label.setText(text or tr("processing", self._lang))
+        if is_error:
+            self.dot.setStyleSheet("background-color: #DC2626; border-radius: 3px;")
+            self.label.setStyleSheet("color: #991B1B; font-size: 11px; font-weight: 500;")
+        else:
+            self.dot.setStyleSheet("background-color: #3B82F6; border-radius: 3px;")
+            self.label.setStyleSheet("color: #334155; font-size: 11px; font-weight: 500;")
         self.layout().activate()
-        sz = QSize(max(112, self.sizeHint().width()), 44)
+        sz = QSize(min(520, max(112, self.sizeHint().width())), 44)
         self.setFixedSize(sz)
         _position_near_caret(self, sz, caret)
         if not self.isVisible():
             self.show()
-            _apply_platform_no_activate(self, click_through=True)
+            _apply_platform_no_activate(self, click_through=not is_error)
+        elif was_error != is_error:
+            _apply_platform_no_activate(self, click_through=not is_error)
         if auto_hide_ms > 0:
             self._auto_hide.start(auto_hide_ms)
 
@@ -662,7 +687,7 @@ class DesktopVoiceApp:
         self._state = "idle"
         self.tray.setIcon(self.icon_idle)
         self.overlay.hide_and_reset()
-        self.mini.show_mini(msg, caret=self._last_caret, auto_hide_ms=4000)
+        self.mini.show_mini(msg, caret=self._last_caret, auto_hide_ms=4000, is_error=True)
 
     def _on_idle(self) -> None:
         if self._state != "idle":
