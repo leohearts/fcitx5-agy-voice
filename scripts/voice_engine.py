@@ -43,7 +43,7 @@ DEFAULT_SETTINGS = {
     "context_atspi": True,
     "context_surrounding": True,
     "context_max_chars": 800,
-    "debug_context": True,
+    "debug_context": False,
     "show_floating_ui": True,
     "overlay_opacity": 0.92,
     "overlay_blur": False,
@@ -153,7 +153,7 @@ def collect_session_context(
             diag = {"error": str(e), "text": ""}
 
     phrases = load_user_phrases()
-    if settings.get("debug_context", True):
+    if settings.get("debug_context", False):
         lines = [
             f"provider: {provider_label}",
             f"pre_cursor ({len(pre)}c): {pre!r}",

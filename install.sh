@@ -5,6 +5,18 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 XDG_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 
+FORCE_BUILD=0
+for arg in "$@"; do
+  case "$arg" in
+    --build) FORCE_BUILD=1 ;;
+    -h|--help)
+      echo "Usage: ./install.sh [--build]"
+      echo "  --build  Compile libagyvoice.so from source instead of using a prebuilt binary"
+      exit 0
+      ;;
+  esac
+done
+
 if [[ -d /usr/lib64/fcitx5 ]]; then
   LIBDIR="$HOME/.local/lib64/fcitx5"
 else
@@ -17,11 +29,27 @@ BIN_DIR="$HOME/.local/bin"
 SYSTEMD_DIR="$XDG_CONFIG/systemd/user"
 CFG_DIR="$XDG_CONFIG/fcitx5-agy-voice"
 
-"$ROOT/build.sh"
+# Prefer compatible prebuilt libagyvoice.so from release tarballs (no compiler or -devel headers needed).
+SO_SRC=""
+ARCH="$(uname -m)"
+PREBUILT="$ROOT/prebuilt/$ARCH/libagyvoice.so"
+if [[ "$FORCE_BUILD" -eq 0 && -f "$PREBUILT" ]]; then
+  if python3 -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREBUILT" 2>/dev/null; then
+    SO_SRC="$PREBUILT"
+    echo "Using compatible prebuilt binary ($ARCH)."
+  else
+    echo "Prebuilt binary is not ABI-compatible with this system; building from source..."
+  fi
+fi
+
+if [[ -z "$SO_SRC" ]]; then
+  "$ROOT/build.sh"
+  SO_SRC="$ROOT/build/libagyvoice.so"
+fi
 
 mkdir -p "$LIBDIR" "$SCRIPTS_DIR" "$ADDON_DIR" "$BIN_DIR" "$SYSTEMD_DIR" "$CFG_DIR"
 
-install -m 755 "$ROOT/build/libagyvoice.so" "$LIBDIR/libagyvoice.so"
+install -m 755 "$SO_SRC" "$LIBDIR/libagyvoice.so"
 
 for py in i18n.py daemon_discovery.py audio_capture.py voice_engine.py atspi_context.py agy_voice_backend.py agy_voice_ui.py agy-voice-ctl; do
   install -m 755 "$ROOT/scripts/$py" "$SCRIPTS_DIR/$py"
@@ -40,10 +68,23 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>
   systemctl --user restart agy-voice-ui.service || true
 fi
 
+# Non-fatal runtime dependency check so users immediately see if anything is missing.
+MISSING=()
+command -v fcitx5 >/dev/null 2>&1 || MISSING+=("fcitx5")
+command -v parecord >/dev/null 2>&1 || MISSING+=("parecord (pipewire-pulse / pulseaudio-utils)")
+python3 -c "import PyQt6" 2>/dev/null || MISSING+=("PyQt6 (python3-pyqt6 / python-pyqt6)")
+
 echo "Installed fcitx5-agy-voice:"
 echo "  Addon:   $LIBDIR/libagyvoice.so"
 echo "  Config:  $ADDON_DIR/agyvoice.conf"
 echo "  Scripts: $SCRIPTS_DIR"
 echo "  CLI:     $BIN_DIR/agy-voice-ctl"
 echo "  Service: $SYSTEMD_DIR/agy-voice-ui.service"
-echo "Restart Fcitx5 to load the updated addon."
+
+if [[ ${#MISSING[@]} -gt 0 ]]; then
+  echo ""
+  echo "Note: missing optional/runtime dependencies: ${MISSING[*]}"
+fi
+
+echo ""
+echo "Restart Fcitx5 to load the addon, then press Ctrl+Alt+M to start dictating."

@@ -203,7 +203,7 @@ def load_settings() -> dict:
         "context_atspi": True,
         "context_surrounding": True,
         "context_max_chars": 800,
-        "debug_context": True,
+        "debug_context": False,
         "show_floating_ui": True,
         "overlay_opacity": 0.92,
         "overlay_blur": False,
@@ -839,7 +839,7 @@ class VoiceTrayApp:
 
         self.act_debug = QAction(tr("menu_debug", self.lang), menu)
         self.act_debug.setCheckable(True)
-        self.act_debug.setChecked(bool(cfg.get("debug_context", True)))
+        self.act_debug.setChecked(bool(cfg.get("debug_context", False)))
         self.act_debug.triggered.connect(self._toggle_debug)
         menu.addAction(self.act_debug)
 
