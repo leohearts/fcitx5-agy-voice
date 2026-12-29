@@ -107,8 +107,10 @@ Requires Python 3.10+. Download `fcitx5-agy-voice-windows.zip` from [Releases](h
 
 ### macOS (Untested)
 
-> [!WARNING]
-> The macOS client has **not** been tested on live macOS hardware or a VM yet (only syntax and import checks have been run). Feedback and PRs are welcome!
+> [!TIP]
+> On macOS, you can use the official **Gemini Desktop App** (https://gemini.google/desktop/), which already has built-in system-wide voice input for any application.
+
+> The macOS client in this repo is experimental and has **not** been tested on live macOS hardware or a VM yet (only syntax and import checks have been run). Feedback and PRs are welcome!
 
 Requires Python 3.10+ and an audio backend (`sounddevice`, `pyaudio`, `sox`/`rec`, or `ffmpeg`). Grant **Accessibility** and **Microphone** permissions to your Python/terminal host in System Settings.
 
