@@ -390,11 +390,13 @@ def collect_active_window_context_debug(
             pass
 
         # 2) Currently SHOWING + EDITABLE controls (editors, chat boxes, text inputs).
+        found_editable = False
         if has_budget() and time.monotonic() < deadline:
             try:
                 for en in _query_collection(
                     Atspi, col, [Atspi.StateType.SHOWING, Atspi.StateType.EDITABLE], [], 6
                 ):
+                    found_editable = True
                     visited += 1
                     txt = _read_node_text(
                         Atspi, en, max_chars=420, caret_aware=True, editable_hint=True
@@ -434,22 +436,23 @@ def collect_active_window_context_debug(
                     dcol = doc.get_collection_iface()
                     if dcol is None:
                         continue
-                    try:
-                        for en in _query_collection(
-                            Atspi,
-                            dcol,
-                            [Atspi.StateType.SHOWING, Atspi.StateType.EDITABLE],
-                            [],
-                            4,
-                        ):
-                            visited += 1
-                            txt = _read_node_text(
-                                Atspi, en, max_chars=360, caret_aware=True, editable_hint=True
-                            )
-                            if txt:
-                                add_snippet(txt, prefix="[input] ")
-                    except Exception:
-                        pass
+                    if not found_editable:
+                        try:
+                            for en in _query_collection(
+                                Atspi,
+                                dcol,
+                                [Atspi.StateType.SHOWING, Atspi.StateType.EDITABLE],
+                                [],
+                                4,
+                            ):
+                                visited += 1
+                                txt = _read_node_text(
+                                    Atspi, en, max_chars=360, caret_aware=True, editable_hint=True
+                                )
+                                if txt:
+                                    add_snippet(txt, prefix="[input] ")
+                        except Exception:
+                            pass
                     try:
                         web_roles = [
                             Atspi.Role.HEADING,
