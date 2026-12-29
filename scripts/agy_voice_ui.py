@@ -22,7 +22,7 @@ from i18n import LISTENING_LABELS, resolve_lang, tr
 
 from PyQt6 import sip
 from PyQt6.QtCore import QMargins, QObject, QRect, QSize, QSocketNotifier, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPainterPath, QPixmap, QRegion
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QCursor, QIcon, QPainter, QPainterPath, QPixmap, QRegion
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -142,8 +142,8 @@ class OptionalWaylandEffects:
         if self.ls_lib is not None and lsw:
             self._set_desired_size(lsw, sip.unwrapinstance(size))
         else:
-            # Portable non-LayerShell fallback (X11 / other desktops): bottom-center positioning.
-            scr = QApplication.primaryScreen()
+            # Portable non-LayerShell positioning (X11 / XWayland on GNOME): bottom-center of active screen.
+            scr = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
             if scr is not None:
                 geo = scr.availableGeometry()
                 widget.move(
@@ -373,10 +373,17 @@ class EvdevMouseMonitor(QObject):
                     pass
 
 
+_ORIG_QT_QPA_PLATFORM = os.environ.get("QT_QPA_PLATFORM")
+
+
 def open_path_clean(path: Path) -> None:
-    """Open a file with the user's default app without leaking layer-shell Qt env vars."""
+    """Open a file with the user's default app without leaking Qt platform/layer-shell overrides."""
     env = os.environ.copy()
     env.pop("QT_WAYLAND_SHELL_INTEGRATION", None)
+    if _ORIG_QT_QPA_PLATFORM is None:
+        env.pop("QT_QPA_PLATFORM", None)
+    else:
+        env["QT_QPA_PLATFORM"] = _ORIG_QT_QPA_PLATFORM
     subprocess.Popen(["xdg-open", str(path)], env=env, start_new_session=True)
 
 
@@ -401,13 +408,15 @@ class MiniIndicator(QWidget):
     """Tiny, low-opacity, 100% click-through pill shown while finalizing in the background."""
 
     def __init__(self, lang: str = "en") -> None:
-        super().__init__(
-            None,
+        flags = (
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.WindowDoesNotAcceptFocus
-            | Qt.WindowType.WindowTransparentForInput,
+            | Qt.WindowType.WindowTransparentForInput
         )
+        if QApplication.platformName() == "xcb":
+            flags |= Qt.WindowType.X11BypassWindowManagerHint
+        super().__init__(None, flags)
         self._lang = lang
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
@@ -422,9 +431,9 @@ class MiniIndicator(QWidget):
         self.card.setStyleSheet(
             """
             #miniCard {
-                background-color: rgba(255, 255, 255, 224);
+                background-color: rgba(255, 255, 255, 232);
                 border: 1px solid rgba(148, 163, 184, 110);
-                border-radius: 13px;
+                border-radius: 11px;
             }
             QLabel#miniDot {
                 background-color: #3B82F6;
@@ -481,6 +490,7 @@ class MiniIndicator(QWidget):
         self.setMask(QRegion())
         if not self.isVisible():
             self.show()
+        self.raise_()
         self._pulse_timer.start()
         if auto_hide_ms > 0:
             self._auto_hide.start(auto_hide_ms)
@@ -500,12 +510,14 @@ class RecordingPill(QWidget):
     MAX_TEXT_HEIGHT = 152
 
     def __init__(self, on_done, on_cancel, lang: str = "en") -> None:
-        super().__init__(
-            None,
+        flags = (
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus,
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
+        if QApplication.platformName() == "xcb":
+            flags |= Qt.WindowType.X11BypassWindowManagerHint
+        super().__init__(None, flags)
         self._lang = lang
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
@@ -565,9 +577,9 @@ class RecordingPill(QWidget):
         outer.addWidget(self.card)
         self._lsw = WAYLAND_FX.configure_bottom(self, margin_bottom=18)
         self._font_px = 0
-        self._opacity = 0.90
-        self._blur = True
-        self.apply_appearance(0.90, True)
+        self._opacity = 0.92
+        self._blur = False
+        self.apply_appearance(0.92, False)
         self.reset_compact()
         self.hide()
 
@@ -717,6 +729,7 @@ class RecordingPill(QWidget):
             self._fit_to_content(has_text=True)
         if not self.isVisible():
             self.show()
+        self.raise_()
 
     def hide_and_reset(self) -> None:
         if self.isVisible():
@@ -1086,12 +1099,34 @@ class VoiceTrayApp:
                 pass
 
 
+def _should_use_xwayland_overlay() -> bool:
+    """Use XWayland override-redirect on Wayland compositors without native overlay protocols (e.g. GNOME)."""
+    if _ORIG_QT_QPA_PLATFORM and _ORIG_QT_QPA_PLATFORM not in ("wayland", "wayland;xcb", "wayland-egl"):
+        return False
+    if not os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DISPLAY"):
+        return False
+    ov = send_ctrl("OVERLAY")
+    if ov in ("WAYLAND_CARET", "WAYLAND_LAYER"):
+        return False
+    if ov == "NONE":
+        return True
+    desktop = (
+        os.environ.get("XDG_CURRENT_DESKTOP", "")
+        + " "
+        + os.environ.get("DESKTOP_SESSION", "")
+    ).lower()
+    return "gnome" in desktop or "ubuntu" in desktop or "cinnamon" in desktop
+
+
 def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     # Never register this companion UI as an Fcitx5 input context (prevents stealing commit target).
     os.environ["QT_IM_MODULE"] = ""
     os.environ["QT_IM_MODULES"] = ""
-    WAYLAND_FX.enable_before_app()
+    if _should_use_xwayland_overlay():
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+    else:
+        WAYLAND_FX.enable_before_app()
     app = QApplication(sys.argv)
     # Prevent LayerShellQt's QT_WAYLAND_SHELL_INTEGRATION=layer-shell from leaking to child apps.
     os.environ.pop("QT_WAYLAND_SHELL_INTEGRATION", None)

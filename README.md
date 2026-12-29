@@ -31,7 +31,7 @@ This project brings that same voice input system-wide via a native Fcitx5 addon 
 | --- | --- | --- |
 | **Linux — KDE Plasma 6 (KWin Wayland)** | Tested | Native caret-following overlay (`zwp_input_panel_surface_v1`) + Fcitx5 `commitString` |
 | **Linux — Hyprland / Sway (wlroots)** | Tested | Native bottom-center overlay (`zwlr_layer_shell_v1`, no focus stealing, no `layer-shell-qt` needed) + Fcitx5 `commitString` |
-| **Linux — GNOME (Mutter Wayland)** | Tested | Focus-safe Fcitx5 native `InputPanel` (`clientPreedit` + `auxUp`) + Fcitx5 `commitString` |
+| **Linux — GNOME (Mutter Wayland)** | Tested | Non-focus-stealing bottom-center pill via XWayland `override-redirect` (with Fcitx5 native `InputPanel` fallback if XWayland is unavailable) + Fcitx5 `commitString` |
 | **Linux — X11** | Supported | Non-focus-stealing PyQt6 floating pill + Fcitx5 `commitString` |
 | **Windows 10 / 11** | Tested (Win11) | Caret-following PyQt6 pill (`GetGUIThreadInfo`), zero-dep `winmm.dll` capture, `RegisterHotKey` + `WH_KEYBOARD_LL`, `SendInput` Unicode commit |
 | **macOS** | **Untested** | `AXUIElement` caret/context, `CGEventTap` hotkeys, `CGEventKeyboardSetUnicodeString` commit (syntax/import-checked only; needs live macOS testing) |
@@ -169,7 +169,7 @@ Linux/macOS: `~/.config/fcitx5-agy-voice/settings.json` · Windows: `%APPDATA%\f
 - **Native Wayland overlays on Linux**:
   - On **KDE Plasma Wayland**, the Fcitx5 C++ addon attaches directly to Fcitx5's privileged `wl_display` and renders a Cairo/Pango surface via `zwp_input_panel_surface_v1` so the pill tracks the text cursor cleanly without compositor hacks. (We assign a static 256-byte zeroed guard buffer as `wl_surface` `user_data` so Fcitx5's `classicui` reads `nullptr` cleanly on pointer/touch events.)
   - On **Hyprland / Sway / wlroots**, the same C++ overlay automatically binds `zwlr_layer_shell_v1` (`LAYER_OVERLAY`, `keyboard_interactivity = NONE`) for a non-focus-stealing, non-tiled bottom-center pill with zero `layer-shell-qt` dependency.
-  - On **GNOME (Mutter)**, which exposes neither protocol, it uses Fcitx5's native `InputPanel` (`clientPreedit` + `auxUp`) without spawning a focus-stealing Wayland window.
+  - On **GNOME (Mutter)**, which exposes neither Wayland overlay protocol, `agy_voice_ui.py` automatically uses an XWayland `override-redirect` floating pill (stays on top without stealing focus from Wayland editors, while keeping D-Bus `StatusNotifierItem` tray support), falling back to Fcitx5's native `InputPanel` if XWayland is disabled.
 - **Window context**: On Linux, uses `Atspi.Collection` to query `SHOWING + FOCUSED`, `SHOWING + EDITABLE`, and active `DOCUMENT_WEB` nodes directly via `Atspi.Text.get_text`. On Windows, reads foreground window title + focused control text via Win32 (`GetGUIThreadInfo` / `WM_GETTEXT`). On macOS, queries `AXUIElement` focused control & window title.
 
 ## Roadmap

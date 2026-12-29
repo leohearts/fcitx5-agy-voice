@@ -377,9 +377,11 @@ private:
             return false;
         }
         // On Wayland compositors without input_panel_v1 or wlr_layer_shell_v1 (e.g. GNOME Mutter),
-        // external Qt xdg_toplevel windows steal focus. Use Fcitx5's native InputPanel instead.
+        // agy_voice_ui.py renders a non-focus-stealing XWayland override-redirect pill when DISPLAY
+        // is available; only fall back to Fcitx5's native InputPanel on pure Wayland without XWayland.
         const char *wlDisp = std::getenv("WAYLAND_DISPLAY");
-        return wlDisp && *wlDisp;
+        const char *xDisp = std::getenv("DISPLAY");
+        return (wlDisp && *wlDisp) && !(xDisp && *xDisp);
     }
 
     void loadConfig() {
