@@ -5,7 +5,7 @@
 <small><p align="center">
 <a href='https://github.com/leohearts/fcitx5-agy-voice/releases'><img src='https://img.shields.io/github/v/release/leohearts/fcitx5-agy-voice?logo=github' /></a>
 </p></small>
-<b><i><p align="center">Use Antigravity's voice input system-wide on Linux (Fcitx5), Windows, and macOS (untested).</p></i></b>
+<b><i><p align="center">Use Antigravity's voice input system-wide on Linux (Fcitx5), Windows, and macOS (experimental).</p></i></b>
 </p>
 
 <p align="center">
