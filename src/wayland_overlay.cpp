@@ -278,14 +278,7 @@ void WaylandCaretOverlay::onPointerLeave(void *data, wl_pointer *, uint32_t, wl_
 void WaylandCaretOverlay::onPointerMotion(void *data, wl_pointer *, uint32_t, wl_fixed_t sx,
                                           wl_fixed_t sy) {
     auto *self = static_cast<WaylandCaretOverlay *>(data);
-    if (!self->pointerOver_) {
-        return;
-    }
-    if (self->mode_ == Mode::Mini && self->miniIsError_) {
-        self->hide();
-        return;
-    }
-    if (self->mode_ != Mode::Recording) {
+    if (!self->pointerOver_ || self->mode_ != Mode::Recording) {
         return;
     }
     double x = wl_fixed_to_double(sx);
@@ -344,14 +337,7 @@ void WaylandCaretOverlay::onPointerButton(void *data, wl_pointer *, uint32_t, ui
 void WaylandCaretOverlay::onPointerAxis(void *data, wl_pointer *, uint32_t, uint32_t axis,
                                         wl_fixed_t value) {
     auto *self = static_cast<WaylandCaretOverlay *>(data);
-    if (!self->pointerOver_) {
-        return;
-    }
-    if (self->mode_ == Mode::Mini && self->miniIsError_) {
-        self->hide();
-        return;
-    }
-    if (self->mode_ != Mode::Recording) {
+    if (!self->pointerOver_ || self->mode_ != Mode::Recording) {
         return;
     }
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
