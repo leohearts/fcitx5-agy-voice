@@ -26,7 +26,7 @@ This project exposes that same voice input pipeline system-wide through Fcitx5:
   - Clicking `Done` immediately shrinks the bubble to a small, click-through `Processing…` indicator and commits in the background (with hard finalization timeouts to prevent stuck sessions).
 - **Optional `evdev` mouse shortcuts**: disabled by default so mouse side buttons never conflict with other apps; optionally enable side-button or middle-button triggers from the tray menu.
 - **System-locale UI**: automatically follows your system locale (`en` default, `zh` on `zh*` locales). Can be overridden in `settings.json` (`"language": "en"` or `"zh"`), with no language clutter in the tray menu.
-- **Context diagnostics**: logs the exact `pre_cursor`, `post_cursor`, `phrases`, and AT-SPI2 text sent to the model into `journalctl --user -t agy-voice-context` and `/tmp/fcitx5-agy-voice/context_debug.log`.
+- **Context diagnostics**: detailed context logging is disabled by default. Enable **Debug: Log Context to Journal / File** from the tray menu when troubleshooting to log the exact `pre_cursor`, `post_cursor`, `phrases`, and AT-SPI2 text sent to the model into `journalctl --user -t agy-voice-context` and `/tmp/fcitx5-agy-voice/context_debug.log`.
 
 ## Requirements
 
@@ -92,7 +92,7 @@ Settings live in `~/.config/fcitx5-agy-voice/settings.json`:
   "context_atspi": true,
   "context_surrounding": true,
   "context_max_chars": 800,
-  "debug_context": true,
+  "debug_context": false,
   "show_floating_ui": true,
   "overlay_opacity": 0.92,
   "overlay_blur": false,
@@ -103,6 +103,7 @@ Settings live in `~/.config/fcitx5-agy-voice/settings.json`:
 
 - **`provider`**: `"auto"` (prefers live Antigravity daemon, falls back to Gemini Cloud API if a key is configured), `"antigravity"`, or `"gemini_api"`.
 - **`language`**: `"auto"` (follows `LC_ALL` / `LC_MESSAGES` / `LANGUAGE` / `LANG`), `"en"`, or `"zh"`.
+- **`debug_context`**: `false` by default; set to `true` or enable **Debug: Log Context to Journal / File** in the tray menu to collect detailed context diagnostics. Existing saved settings retain their configured value.
 - **Custom vocabulary**: add one term per line in `~/.config/fcitx5-agy-voice/phrases.txt` (e.g. `Fcitx5`, `KWin`, `Zrythm`).
 - **Gemini Cloud API key** (optional fallback): set `GEMINI_API_KEY` in the environment or place the key in `~/.config/fcitx5-agy-voice/gemini_api_key` (`chmod 600`).
 - **AT-SPI2 window context**: requires Linux desktop accessibility (`org.a11y.Status.IsEnabled = true`, e.g. KDE System Settings -> Accessibility).
