@@ -56,6 +56,57 @@ def check_a11y_enabled() -> str:
         return f"unknown ({type(e).__name__})"
 
 
+def ensure_a11y_enabled() -> bool:
+    """Enable toolkit-level AT-SPI2 via D-Bus and GSettings without starting Orca."""
+    if "true" in check_a11y_enabled().lower():
+        return True
+    ok = False
+    try:
+        r = subprocess.run(
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.a11y.Bus",
+                "--object-path",
+                "/org/a11y/bus",
+                "--method",
+                "org.freedesktop.DBus.Properties.Set",
+                "org.a11y.Status",
+                "IsEnabled",
+                "<true>",
+            ],
+            timeout=1.0,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if r.returncode == 0:
+            ok = True
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(
+            [
+                "gsettings",
+                "set",
+                "org.gnome.desktop.interface",
+                "toolkit-accessibility",
+                "true",
+            ],
+            timeout=1.0,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if r.returncode == 0:
+            ok = True
+    except Exception:
+        pass
+    return ok
+
+
 def _read_node_text(Atspi, node, max_chars: int = 360, caret_aware: bool = True) -> str:
     """Safely extract text via Atspi.Text (avoids deprecated Accessible.get_text)."""
     try:

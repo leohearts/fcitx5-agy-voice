@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from atspi_context import ensure_a11y_enabled
 from i18n import resolve_lang, tr
 
 from PyQt6 import sip
@@ -867,6 +868,8 @@ class VoiceTrayApp:
         self.tray.show()
 
         self._setup_ui_socket()
+        if bool(cfg.get("context_atspi", True)):
+            threading.Thread(target=ensure_a11y_enabled, daemon=True).start()
 
     def _on_evdev_mouse_button(self, code: int) -> None:
         cfg = load_settings()
@@ -978,6 +981,8 @@ class VoiceTrayApp:
         cfg = load_settings()
         cfg["context_atspi"] = checked
         save_settings(cfg)
+        if checked:
+            threading.Thread(target=ensure_a11y_enabled, daemon=True).start()
 
     def _toggle_debug(self, checked: bool) -> None:
         cfg = load_settings()
