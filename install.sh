@@ -62,6 +62,9 @@ chmod 644 "$ADDON_DIR/agyvoice.conf"
 sed "s|@SCRIPTS_DIR@|$SCRIPTS_DIR|g" "$ROOT/agy-voice-ui.service.in" > "$SYSTEMD_DIR/agy-voice-ui.service"
 chmod 644 "$SYSTEMD_DIR/agy-voice-ui.service"
 
+# Terminate any stale Fcitx5 backend worker so the next trigger loads the updated scripts.
+pkill -f "^python3 .*agy_voice_backend\.py" 2>/dev/null || true
+
 if command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1; then
   systemctl --user daemon-reload
   systemctl --user enable --now agy-voice-ui.service || true
