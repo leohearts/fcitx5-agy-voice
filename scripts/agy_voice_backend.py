@@ -95,7 +95,7 @@ def _fcitx_callbacks() -> SessionCallbacks:
 
 
 def _atspi_collector(max_chars: int) -> dict:
-    return collect_active_window_context_debug(max_chars=max_chars, timeout_ms=450)
+    return collect_active_window_context_debug(max_chars=max_chars, timeout_ms=650)
 
 
 _CURRENT_SESSION: BaseVoiceSession | None = None
