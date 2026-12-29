@@ -465,6 +465,7 @@ class MiniIndicator(QWidget):
         self._lsw = WAYLAND_FX.configure_bottom(self, margin_bottom=20)
         self.setMask(QRegion())
 
+        self._is_error = False
         self._pulse_on = True
         self._pulse_timer = QTimer(self)
         self._pulse_timer.setInterval(360)
@@ -476,14 +477,26 @@ class MiniIndicator(QWidget):
 
     def _tick_pulse(self) -> None:
         self._pulse_on = not self._pulse_on
-        color = "#3B82F6" if self._pulse_on else "#BFDBFE"
+        if self._is_error:
+            color = "#DC2626"
+        else:
+            color = "#3B82F6" if self._pulse_on else "#BFDBFE"
         self.dot.setStyleSheet(f"background-color: {color}; border-radius: 3px;")
 
-    def show_mini(self, text: str = "", auto_hide_ms: int = 0, blur: bool = True) -> None:
+    def show_mini(
+        self, text: str = "", auto_hide_ms: int = 0, blur: bool = True, is_error: bool = False
+    ) -> None:
         self._auto_hide.stop()
+        self._is_error = is_error
         self.label.setText(text or tr("processing", self._lang))
+        if is_error:
+            self.dot.setStyleSheet("background-color: #DC2626; border-radius: 3px;")
+            self.label.setStyleSheet("color: #991B1B; font-size: 11px; font-weight: 500;")
+        else:
+            self.dot.setStyleSheet("background-color: #3B82F6; border-radius: 3px;")
+            self.label.setStyleSheet("color: #334155; font-size: 11px; font-weight: 500;")
         self.layout().activate()
-        sz = QSize(max(92, self.sizeHint().width()), 30)
+        sz = QSize(min(520, max(92, self.sizeHint().width())), 30)
         self.setFixedSize(sz)
         WAYLAND_FX.update_size(self, self._lsw, sz, margin_bottom=20)
         WAYLAND_FX.set_blur(self, blur, QRect(4, 4, sz.width() - 8, sz.height() - 8), 13)
@@ -491,7 +504,10 @@ class MiniIndicator(QWidget):
         if not self.isVisible():
             self.show()
         self.raise_()
-        self._pulse_timer.start()
+        if is_error:
+            self._pulse_timer.stop()
+        else:
+            self._pulse_timer.start()
         if auto_hide_ms > 0:
             self._auto_hide.start(auto_hide_ms)
 
@@ -1076,9 +1092,17 @@ class VoiceTrayApp:
                 self._state = "idle"
                 self.tray.setIcon(self.icon_idle)
                 self.pill.hide_and_reset()
+                err_txt = text or tr("error", self.lang)
                 if self._can_show_qt_overlay(cfg):
                     self.mini.show_mini(
-                        text or tr("error", self.lang), auto_hide_ms=2600, blur=blur
+                        err_txt, auto_hide_ms=4000, blur=blur, is_error=True
+                    )
+                elif not cfg.get("show_floating_ui", True):
+                    self.tray.showMessage(
+                        tr("error", self.lang),
+                        err_txt,
+                        QSystemTrayIcon.MessageIcon.Warning,
+                        4000,
                     )
             elif kind == "idle":
                 self._state = "idle"

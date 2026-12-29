@@ -34,7 +34,7 @@ public:
     void setLanguage(UiLang lang);
 
     void showRecording(const std::string &text);
-    void showMini(const std::string &label);
+    void showMini(const std::string &label, bool isError = false);
     void hide();
 
 private:
@@ -129,6 +129,7 @@ private:
     UiLang lang_ = UiLang::En;
 
     Mode mode_ = Mode::Hidden;
+    bool miniIsError_ = false;
     std::string text_;
     int sessionMaxCardW_ = 0;
     int sessionMaxCardH_ = 0;

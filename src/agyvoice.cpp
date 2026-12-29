@@ -893,14 +893,29 @@ private:
             recording_ = false;
             finalizing_ = false;
             finalizeTimer_.reset();
-            waylandOverlay_.hide();
             if (auto *oldIc = activeIC_.get()) {
                 clearUI(oldIc);
             }
-            if (ic && useNativeFcitxPanel()) {
-                clearUI(ic);
-                instance_->showCustomInputMethodInformation(
-                    ic, std::string(addonStrings(uiLang_).voiceErrorPrefix) + payload);
+            if (useWaylandCaretOverlay()) {
+                std::string errMsg =
+                    payload.empty() ? std::string(addonStrings(uiLang_).voiceErrorPrefix) : payload;
+                waylandOverlay_.showMini(errMsg, true);
+                finalizeTimer_ = instance_->eventLoop().addTimeEvent(
+                    CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 4000000ULL, 0,
+                    [this](fcitx::EventSourceTime *, uint64_t) {
+                        if (!recording_ && !finalizing_) {
+                            waylandOverlay_.hide();
+                        }
+                        finalizeTimer_.reset();
+                        return false;
+                    });
+            } else {
+                waylandOverlay_.hide();
+                if (ic && useNativeFcitxPanel()) {
+                    clearUI(ic);
+                    instance_->showCustomInputMethodInformation(
+                        ic, std::string(addonStrings(uiLang_).voiceErrorPrefix) + payload);
+                }
             }
             activeIC_.unwatch();
         }

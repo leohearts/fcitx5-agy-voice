@@ -7,6 +7,7 @@ import io
 import json
 import os
 import queue
+import re
 import socket
 import struct
 import subprocess
@@ -178,9 +179,25 @@ def _pack_antigravity_cursor_fields(
 
 
 def format_user_error(err: str, lang: str) -> str:
-    if "Concurrent audio stream limit" in err:
+    low = err.lower()
+    if "concurrent audio stream limit" in low:
         return tr("err_concurrent", lang)
-    if "timed out" in err.lower() or "timeout" in err.lower():
+    if any(
+        k in low
+        for k in (
+            "resource_exhausted",
+            "resourceexhausted",
+            "exhausted your capacity",
+            "daily voice dictation limit",
+            "quota",
+            "http 429",
+        )
+    ):
+        m = re.search(r"reset\s+after\s+([0-9]+[hms](?:[0-9]+[ms])?)", err, re.IGNORECASE)
+        if m:
+            return tr("err_quota_reset", lang, reset=m.group(1))
+        return tr("err_quota", lang)
+    if "timed out" in low or "timeout" in low:
         return tr("err_timeout", lang)
     return err[:120]
 

@@ -662,7 +662,7 @@ class DesktopVoiceApp:
         self._state = "idle"
         self.tray.setIcon(self.icon_idle)
         self.overlay.hide_and_reset()
-        self.mini.show_mini(msg, caret=self._last_caret, auto_hide_ms=3000)
+        self.mini.show_mini(msg, caret=self._last_caret, auto_hide_ms=4000)
 
     def _on_idle(self) -> None:
         if self._state != "idle":

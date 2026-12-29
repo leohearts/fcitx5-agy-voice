@@ -761,7 +761,7 @@ void WaylandCaretOverlay::showRecording(const std::string &text) {
     renderCurrent();
 }
 
-void WaylandCaretOverlay::showMini(const std::string &label) {
+void WaylandCaretOverlay::showMini(const std::string &label, bool isError) {
     if (!isAvailable()) {
         return;
     }
@@ -771,6 +771,7 @@ void WaylandCaretOverlay::showMini(const std::string &label) {
     maxScroll_ = 0.0;
     autoScrollBottom_ = true;
     mode_ = Mode::Mini;
+    miniIsError_ = isError;
     text_ = label.empty() ? std::string(overlayStrings(lang_).processing) : label;
     pointerOver_ = false;
     pointerDragging_ = false;
@@ -864,7 +865,7 @@ void WaylandCaretOverlay::renderCurrent() {
 
     if (mode_ == Mode::Mini) {
         double miniW = measureInkWidth("Sans Medium", 11.5, text_);
-        cardW = std::max(96, static_cast<int>(std::ceil(23.0 + miniW + 14.0)));
+        cardW = std::clamp(static_cast<int>(std::ceil(23.0 + miniW + 14.0)), 96, 520);
         cardH = 28;
         radius = cardH * 0.5;
     } else {
@@ -1033,7 +1034,11 @@ void WaylandCaretOverlay::renderCurrent() {
 
     // Delicate Antigravity hairline border
     drawRoundedRect(cr, pad + 0.5, pad + 0.5, cardW - 1.0, cardH - 1.0, radius - 0.5);
-    cairo_set_source_rgba(cr, 0.06, 0.09, 0.16, mode_ == Mode::Mini ? 0.10 : 0.11);
+    if (mode_ == Mode::Mini && miniIsError_) {
+        cairo_set_source_rgba(cr, 0.86, 0.22, 0.22, 0.30);
+    } else {
+        cairo_set_source_rgba(cr, 0.06, 0.09, 0.16, mode_ == Mode::Mini ? 0.10 : 0.11);
+    }
     cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
 
@@ -1043,7 +1048,11 @@ void WaylandCaretOverlay::renderCurrent() {
 
         const double cy = pad + cardH * 0.5;
         cairo_arc(cr, pad + 14.0, cy, 3.0, 0.0, 2.0 * kPi);
-        cairo_set_source_rgba(cr, 0.23, 0.51, 0.96, 0.85);
+        if (miniIsError_) {
+            cairo_set_source_rgba(cr, 0.86, 0.22, 0.22, 0.92);
+        } else {
+            cairo_set_source_rgba(cr, 0.23, 0.51, 0.96, 0.85);
+        }
         cairo_fill(cr);
 
         PangoLayout *layout = pango_cairo_create_layout(cr);
@@ -1051,13 +1060,19 @@ void WaylandCaretOverlay::renderCurrent() {
         PangoFontDescription *fd = pango_font_description_from_string("Sans Medium");
         pango_font_description_set_absolute_size(fd, 11.5 * PANGO_SCALE);
         pango_layout_set_font_description(layout, fd);
+        pango_layout_set_width(layout, (cardW - 35) * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
         pango_layout_set_text(layout, text_.c_str(), -1);
         pango_cairo_update_layout(cr, layout);
         PangoRectangle ink{}, logical{};
         pango_layout_get_pixel_extents(layout, &ink, &logical);
         double midY = opticalMidY(cr, fd, layout);
         cairo_move_to(cr, pad + 23.0 - ink.x, cy - midY);
-        cairo_set_source_rgba(cr, 0.20, 0.25, 0.33, 0.90);
+        if (miniIsError_) {
+            cairo_set_source_rgba(cr, 0.58, 0.14, 0.14, 0.95);
+        } else {
+            cairo_set_source_rgba(cr, 0.20, 0.25, 0.33, 0.90);
+        }
         pango_cairo_show_layout(cr, layout);
         pango_font_description_free(fd);
         g_object_unref(layout);
