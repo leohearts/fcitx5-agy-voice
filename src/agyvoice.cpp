@@ -336,25 +336,37 @@ private:
     void setupControlSocket() {
         closeControlSocket();
         std::string path = controlSocketPath();
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        if (path.size() >= sizeof(addr.sun_path)) {
+            return;
+        }
+        std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+
+        // Never unlink a control socket that is actively served by another running fcitx5 instance.
+        int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (probe >= 0) {
+            bool alive = (connect(probe, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0 ||
+                          errno == EINPROGRESS || errno == EAGAIN);
+            close(probe);
+            if (alive) {
+                return;
+            }
+        }
         unlink(path.c_str());
 
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
         if (fd < 0) {
             return;
         }
-        sockaddr_un addr{};
-        addr.sun_family = AF_UNIX;
-        if (path.size() >= sizeof(addr.sun_path)) {
-            close(fd);
-            return;
-        }
-        std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
         if (bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 ||
             listen(fd, 8) != 0) {
             close(fd);
             return;
         }
         chmod(path.c_str(), 0600);
+        struct stat st {};
+        ctrlSockInode_ = (stat(path.c_str(), &st) == 0) ? st.st_ino : 0;
         ctrlFd_ = fd;
         ctrlEvent_ = instance_->eventLoop().addIOEvent(
             ctrlFd_, fcitx::IOEventFlag::In,
@@ -369,7 +381,13 @@ private:
         if (ctrlFd_ >= 0) {
             close(ctrlFd_);
             ctrlFd_ = -1;
-            unlink(controlSocketPath().c_str());
+            std::string path = controlSocketPath();
+            struct stat st {};
+            if (ctrlSockInode_ == 0 ||
+                (stat(path.c_str(), &st) == 0 && st.st_ino == ctrlSockInode_)) {
+                unlink(path.c_str());
+            }
+            ctrlSockInode_ = 0;
         }
     }
 
@@ -833,6 +851,7 @@ private:
     std::unique_ptr<fcitx::EventSourceTime> finalizeTimer_;
 
     int ctrlFd_ = -1;
+    ino_t ctrlSockInode_ = 0;
     std::unique_ptr<fcitx::EventSourceIO> ctrlEvent_;
 
     pid_t helperPid_ = -1;

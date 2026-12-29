@@ -455,13 +455,11 @@ void WaylandCaretOverlay::attachDisplay(wl_display *display) {
         WaylandCaretOverlay::onRegistryRemove,
     };
     wl_registry_add_listener(registry_, &kRegListener, this);
-    wl_display_roundtrip(display_);
-    // Second roundtrip delivers wl_seat capabilities so wl_pointer is ready immediately.
-    if (isAvailable()) {
-        wl_display_roundtrip(display_);
-    } else {
-        cleanupDisplay();
-    }
+    // Do NOT call wl_display_roundtrip() here: attachDisplay() runs during Fcitx5's
+    // AddonManager::load(), where synchronous dispatch can re-enter WaylandIM activation
+    // before Instance::initialize() completes. Fcitx5's Wayland loop dispatches globals
+    // and seat capabilities asynchronously right after startup.
+    wl_display_flush(display_);
 }
 
 void WaylandCaretOverlay::detachDisplay(wl_display *display) {
