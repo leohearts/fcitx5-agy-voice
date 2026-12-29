@@ -296,8 +296,8 @@ private:
         triggerKey_ = fcitx::Key("Control+Alt+M");
         std::string settingsPath = configDir() + "/settings.json";
         showFloatingUI_ = readJsonBoolField(settingsPath, "show_floating_ui", true);
-        overlayOpacity_ = readJsonDoubleField(settingsPath, "overlay_opacity", 0.75);
-        overlayBlur_ = readJsonBoolField(settingsPath, "overlay_blur", true);
+        overlayOpacity_ = readJsonDoubleField(settingsPath, "overlay_opacity", 0.92);
+        overlayBlur_ = readJsonBoolField(settingsPath, "overlay_blur", false);
         useChinese_ = resolveUseChinese(trim(readJsonStringField(settingsPath, "language")));
         waylandOverlay_.setUseChinese(useChinese_);
         waylandOverlay_.setAppearance(overlayOpacity_, overlayBlur_);
@@ -804,8 +804,8 @@ private:
     bool recording_ = false;
     bool finalizing_ = false;
     bool showFloatingUI_ = true;
-    double overlayOpacity_ = 0.75;
-    bool overlayBlur_ = true;
+    double overlayOpacity_ = 0.92;
+    bool overlayBlur_ = false;
     bool useChinese_ = false;
 
     WaylandCaretOverlay waylandOverlay_;

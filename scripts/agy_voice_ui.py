@@ -205,8 +205,8 @@ def load_settings() -> dict:
         "context_max_chars": 800,
         "debug_context": True,
         "show_floating_ui": True,
-        "overlay_opacity": 0.75,
-        "overlay_blur": True,
+        "overlay_opacity": 0.92,
+        "overlay_blur": False,
         "mouse_control_mode": "off",
         "copy_on_unfocused": True,
     }
@@ -735,7 +735,7 @@ class VoiceTrayApp:
             on_done=self._on_click_done, on_cancel=self._on_click_cancel, lang=self.lang
         )
         self.pill.apply_appearance(
-            float(cfg.get("overlay_opacity", 0.75)), bool(cfg.get("overlay_blur", True))
+            float(cfg.get("overlay_opacity", 0.92)), bool(cfg.get("overlay_blur", False))
         )
 
         self.mouse_monitor = EvdevMouseMonitor()
@@ -758,14 +758,14 @@ class VoiceTrayApp:
 
         self.act_blur = QAction(tr("menu_blur", self.lang), menu)
         self.act_blur.setCheckable(True)
-        self.act_blur.setChecked(bool(cfg.get("overlay_blur", True)))
+        self.act_blur.setChecked(bool(cfg.get("overlay_blur", False)))
         self.act_blur.triggered.connect(self._toggle_blur)
         menu.addAction(self.act_blur)
 
         opacity_menu = QMenu(tr("menu_opacity", self.lang), menu)
         op_group = QActionGroup(opacity_menu)
         op_group.setExclusive(True)
-        cur_op = round(float(cfg.get("overlay_opacity", 0.75)), 2)
+        cur_op = round(float(cfg.get("overlay_opacity", 0.92)), 2)
         for label_key, val in [
             ("op_50", 0.50),
             ("op_62", 0.62),

@@ -525,27 +525,30 @@ void WaylandCaretOverlay::applyInputAndBlur(int pad, int cardW, int cardH, int r
     if (bgEffect_) {
         if (blur_ && cardW > 4 && cardH > 4) {
             wl_region *blurReg = wl_compositor_create_region(compositor_);
-            // Build an exact rounded-rectangle scanline region so blur is flush with the
-            // four flat borders and never pokes out past the rounded corners.
-            const int x = pad + 1;
-            const int y = pad + 1;
-            const int w = cardW - 2;
-            const int h = cardH - 2;
-            const int r = std::clamp(radius - 1, 0, std::min(w, h) / 2);
+            // Build a tight rounded-rectangle scanline region whose outer corners stay
+            // strictly inside the card's rounded border while leaving no unblurred gap
+            // under the frosted interior.
+            const int r = std::clamp(radius, 0, std::min(cardW, cardH) / 2);
             const double rf = static_cast<double>(r);
 
-            for (int row = 0; row < r; ++row) {
-                const double dy = rf - (static_cast<double>(row) + 0.5);
-                const double span = std::sqrt(std::max(0.0, rf * rf - dy * dy));
-                const int inset = std::clamp(static_cast<int>(std::ceil(rf - span)), 0, w / 2);
-                const int rw = w - 2 * inset;
+            for (int row = 1; row < r; ++row) {
+                const double dyCenter = rf - (static_cast<double>(row) + 0.5);
+                const double span = std::sqrt(std::max(0.0, (rf - 0.3) * (rf - 0.3) - dyCenter * dyCenter));
+                int inset = std::clamp(static_cast<int>(std::ceil(rf - span - 0.5)), 1, cardW / 2);
+                // Guarantee the outer-most pixel corner never protrudes past the rounded border.
+                while (inset < r &&
+                       std::hypot(rf - static_cast<double>(inset),
+                                  rf - static_cast<double>(row)) > rf + 0.15) {
+                    ++inset;
+                }
+                const int rw = cardW - 2 * inset;
                 if (rw > 0) {
-                    wl_region_add(blurReg, x + inset, y + row, rw, 1);
-                    wl_region_add(blurReg, x + inset, y + h - 1 - row, rw, 1);
+                    wl_region_add(blurReg, pad + inset, pad + row, rw, 1);
+                    wl_region_add(blurReg, pad + inset, pad + cardH - 1 - row, rw, 1);
                 }
             }
-            if (h > 2 * r) {
-                wl_region_add(blurReg, x, y + r, w, h - 2 * r);
+            if (cardH > 2 * r) {
+                wl_region_add(blurReg, pad + 1, pad + r, cardW - 2, cardH - 2 * r);
             }
 
             ext_background_effect_surface_v1_set_blur_region(bgEffect_, blurReg);
@@ -700,11 +703,11 @@ void WaylandCaretOverlay::renderCurrent() {
     }
 
     const double scale = viewporter_ ? (static_cast<double>(scale120_) / 120.0) : 1.0;
-    const int pad = 4;
+    const int pad = (mode_ == Mode::Mini) ? 6 : 10;
 
     int cardW = 100;
     int cardH = 30;
-    double radius = 14.0;
+    double radius = 18.0;
 
     std::string displayText;
     std::string headerLeft;
@@ -726,20 +729,37 @@ void WaylandCaretOverlay::renderCurrent() {
     int visibleTextH = 0;
     const int maxTextH = 204;
 
+    auto opticalMidY = [&](cairo_t *targetCr, PangoFontDescription *fd, PangoLayout *targetLayout) {
+        PangoLayout *ref = pango_cairo_create_layout(targetCr);
+        pango_cairo_context_set_font_options(pango_layout_get_context(ref), fontOpts);
+        pango_layout_set_font_description(ref, fd);
+        pango_layout_set_text(ref, useChinese_ ? "中" : "Hx", -1);
+        pango_cairo_update_layout(targetCr, ref);
+        PangoRectangle rInk{}, rLog{};
+        pango_layout_get_pixel_extents(ref, &rInk, &rLog);
+        double refBase = static_cast<double>(pango_layout_get_baseline(ref)) / PANGO_SCALE;
+        double refMid = rInk.y + rInk.height * 0.5;
+        g_object_unref(ref);
+        double targetBase =
+            static_cast<double>(pango_layout_get_baseline(targetLayout)) / PANGO_SCALE;
+        return targetBase - (refBase - refMid);
+    };
+
     if (mode_ == Mode::Mini) {
         PangoLayout *layout = pango_cairo_create_layout(tmpCr);
         pango_cairo_context_set_font_options(pango_layout_get_context(layout), fontOpts);
-        PangoFontDescription *fd = pango_font_description_from_string("Sans Medium 9");
+        PangoFontDescription *fd = pango_font_description_from_string("Sans Medium");
+        pango_font_description_set_absolute_size(fd, 11.5 * PANGO_SCALE);
         pango_layout_set_font_description(layout, fd);
         pango_layout_set_text(layout, text_.c_str(), -1);
         pango_cairo_update_layout(tmpCr, layout);
-        int tw = 0, th = 0;
-        pango_layout_get_pixel_size(layout, &tw, &th);
+        PangoRectangle ink{}, logical{};
+        pango_layout_get_pixel_extents(layout, &ink, &logical);
         pango_font_description_free(fd);
         g_object_unref(layout);
 
-        cardW = std::max(86, tw + 28);
-        cardH = std::max(26, th + 12);
+        cardW = std::max(96, 23 + ink.width + 13);
+        cardH = 28;
         radius = cardH * 0.5;
     } else {
         size_t chars = utf8CharCount(text_);
@@ -749,7 +769,7 @@ void WaylandCaretOverlay::renderCurrent() {
             cardH = 40;
             maxScroll_ = 0.0;
             scrollOffset_ = 0.0;
-            radius = 15.0;
+            radius = 20.0;
         } else {
             headerLeft = useChinese_ ? (std::to_string(chars) + " 字")
                                      : (std::to_string(chars) + " chars");
@@ -812,7 +832,7 @@ void WaylandCaretOverlay::renderCurrent() {
             visibleTextH = std::max(visibleTextH, cardH - 48);
             sessionMaxCardW_ = cardW;
             sessionMaxCardH_ = cardH;
-            radius = 15.0;
+            radius = 18.0;
         }
     }
 
@@ -847,14 +867,33 @@ void WaylandCaretOverlay::renderCurrent() {
 
     // When blur is enabled, use a gentler tint alpha so frosted glass stays visibly translucent.
     const double baseAlpha = blur_ ? std::clamp(opacity_ * 0.80, 0.34, 0.82) : opacity_;
-    const double bgAlpha = (mode_ == Mode::Mini) ? std::min(baseAlpha, 0.58) : baseAlpha;
+    const double bgAlpha = (mode_ == Mode::Mini) ? std::min(baseAlpha, 0.72) : baseAlpha;
 
-    // Soft exterior drop shadow (only visible outside the card because the card fills with SOURCE)
-    drawRoundedRect(cr, pad, pad + 1.4, cardW, cardH, radius);
-    cairo_set_source_rgba(cr, 0.06, 0.09, 0.16, mode_ == Mode::Mini ? 0.07 : 0.11);
-    cairo_fill(cr);
+    // Soft multi-layer Antigravity-style ambient shadow (only visible outside card via SOURCE fill)
+    if (mode_ == Mode::Mini) {
+        drawRoundedRect(cr, pad - 0.5, pad + 1.0, cardW + 1.0, cardH + 1.0, radius + 0.5);
+        cairo_set_source_rgba(cr, 0.06, 0.09, 0.16, 0.07);
+        cairo_fill(cr);
+    } else {
+        const struct {
+            double expand;
+            double offsetY;
+            double alpha;
+        } shadows[] = {
+            {4.0, 3.5, 0.025},
+            {2.2, 2.2, 0.045},
+            {0.8, 1.0, 0.065},
+        };
+        for (const auto &sh : shadows) {
+            drawRoundedRect(cr, pad - sh.expand, pad + sh.offsetY - sh.expand * 0.5,
+                            cardW + sh.expand * 2.0, cardH + sh.expand * 1.5,
+                            radius + sh.expand * 0.6);
+            cairo_set_source_rgba(cr, 0.06, 0.09, 0.16, sh.alpha);
+            cairo_fill(cr);
+        }
+    }
 
-    // Light frosted card with exact clean alpha (OPERATOR_SOURCE prevents shadow mud underneath)
+    // Crisp anti-aliased light card with exact clean alpha
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     drawRoundedRect(cr, pad, pad, cardW, cardH, radius);
@@ -862,9 +901,9 @@ void WaylandCaretOverlay::renderCurrent() {
     cairo_fill(cr);
     cairo_restore(cr);
 
-    // Crisp hairline border
-    drawRoundedRect(cr, pad + 0.5, pad + 0.5, cardW - 1.0, cardH - 1.0, radius);
-    cairo_set_source_rgba(cr, 0.58, 0.64, 0.72, mode_ == Mode::Mini ? 0.34 : 0.42);
+    // Delicate Antigravity hairline border
+    drawRoundedRect(cr, pad + 0.5, pad + 0.5, cardW - 1.0, cardH - 1.0, radius - 0.5);
+    cairo_set_source_rgba(cr, 0.06, 0.09, 0.16, mode_ == Mode::Mini ? 0.10 : 0.11);
     cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
 
@@ -872,39 +911,47 @@ void WaylandCaretOverlay::renderCurrent() {
         doneBtnRect_ = {};
         cancelBtnRect_ = {};
 
-        cairo_arc(cr, pad + 12.0, pad + cardH * 0.5, 3.0, 0.0, 2.0 * kPi);
+        const double cy = pad + cardH * 0.5;
+        cairo_arc(cr, pad + 14.0, cy, 3.0, 0.0, 2.0 * kPi);
         cairo_set_source_rgba(cr, 0.23, 0.51, 0.96, 0.85);
         cairo_fill(cr);
 
         PangoLayout *layout = pango_cairo_create_layout(cr);
-        PangoFontDescription *fd = pango_font_description_from_string("Sans Medium 9");
+        pango_cairo_context_set_font_options(pango_layout_get_context(layout), fontOpts);
+        PangoFontDescription *fd = pango_font_description_from_string("Sans Medium");
+        pango_font_description_set_absolute_size(fd, 11.5 * PANGO_SCALE);
         pango_layout_set_font_description(layout, fd);
         pango_layout_set_text(layout, text_.c_str(), -1);
-        int tw = 0, th = 0;
-        pango_layout_get_pixel_size(layout, &tw, &th);
-        cairo_move_to(cr, pad + 20.0, pad + (cardH - th) * 0.5);
-        cairo_set_source_rgba(cr, 0.20, 0.25, 0.33, 0.88);
+        pango_cairo_update_layout(cr, layout);
+        PangoRectangle ink{}, logical{};
+        pango_layout_get_pixel_extents(layout, &ink, &logical);
+        double midY = opticalMidY(cr, fd, layout);
+        cairo_move_to(cr, pad + 23.0 - ink.x, cy - midY);
+        cairo_set_source_rgba(cr, 0.20, 0.25, 0.33, 0.90);
         pango_cairo_show_layout(cr, layout);
         pango_font_description_free(fd);
         g_object_unref(layout);
     } else {
-        const double headerCenterY = pad + (displayText.empty() ? cardH * 0.5 : 19.0);
+        const double headerCenterY = pad + (displayText.empty() ? cardH * 0.5 : 20.0);
 
         // Subtle red status circle
-        cairo_arc(cr, pad + 13.0, headerCenterY, 3.0, 0.0, 2.0 * kPi);
+        cairo_arc(cr, pad + 15.0, headerCenterY, 3.0, 0.0, 2.0 * kPi);
         cairo_set_source_rgba(cr, 0.94, 0.27, 0.27, 0.72);
         cairo_fill(cr);
 
-        // Left meta label
+        // Left meta label (aligned by font cap-height/CJK optical midline, immune to descenders)
         PangoLayout *metaL = pango_cairo_create_layout(cr);
+        pango_cairo_context_set_font_options(pango_layout_get_context(metaL), fontOpts);
         PangoFontDescription *metaFd = pango_font_description_from_string("Sans Medium");
-        pango_font_description_set_absolute_size(metaFd, 11.0 * PANGO_SCALE);
+        pango_font_description_set_absolute_size(metaFd, 11.5 * PANGO_SCALE);
         pango_layout_set_font_description(metaL, metaFd);
         pango_layout_set_text(metaL, headerLeft.c_str(), -1);
-        int mw = 0, mh = 0;
-        pango_layout_get_pixel_size(metaL, &mw, &mh);
-        cairo_move_to(cr, pad + 21.0, headerCenterY - mh * 0.5);
-        cairo_set_source_rgba(cr, 0.52, 0.58, 0.67, 0.92);
+        pango_cairo_update_layout(cr, metaL);
+        PangoRectangle metaInk{}, metaLog{};
+        pango_layout_get_pixel_extents(metaL, &metaInk, &metaLog);
+        double metaMidY = opticalMidY(cr, metaFd, metaL);
+        cairo_move_to(cr, pad + 24.0 - metaInk.x, headerCenterY - metaMidY);
+        cairo_set_source_rgba(cr, 0.48, 0.55, 0.64, 0.94);
         pango_cairo_show_layout(cr, metaL);
         pango_font_description_free(metaFd);
         g_object_unref(metaL);
@@ -915,7 +962,7 @@ void WaylandCaretOverlay::renderCurrent() {
         const double doneW = useChinese_ ? 50.0 : 52.0;
         const double gap = 6.0;
         const double btnY = headerCenterY - btnH * 0.5;
-        const double cancelX = pad + cardW - 10.0 - cancelW;
+        const double cancelX = pad + cardW - 9.0 - cancelW;
         const double doneX = cancelX - gap - doneW;
 
         doneBtnRect_ = {doneX, btnY, doneW, btnH};
@@ -938,13 +985,17 @@ void WaylandCaretOverlay::renderCurrent() {
             cairo_stroke(cr);
 
             PangoLayout *bl = pango_cairo_create_layout(cr);
+            pango_cairo_context_set_font_options(pango_layout_get_context(bl), fontOpts);
             PangoFontDescription *bfd = pango_font_description_from_string("Sans Medium");
-            pango_font_description_set_absolute_size(bfd, 11.0 * PANGO_SCALE);
+            pango_font_description_set_absolute_size(bfd, 11.5 * PANGO_SCALE);
             pango_layout_set_font_description(bl, bfd);
             pango_layout_set_text(bl, label, -1);
-            int bw = 0, bh = 0;
-            pango_layout_get_pixel_size(bl, &bw, &bh);
-            cairo_move_to(cr, r.x + (r.w - bw) * 0.5, r.y + (r.h - bh) * 0.5);
+            pango_cairo_update_layout(cr, bl);
+            PangoRectangle bInk{}, bLog{};
+            pango_layout_get_pixel_extents(bl, &bInk, &bLog);
+            double btnMidY = opticalMidY(cr, bfd, bl);
+            cairo_move_to(cr, r.x + r.w * 0.5 - (bInk.x + bInk.width * 0.5),
+                          r.y + r.h * 0.5 - btnMidY);
             if (primary) {
                 cairo_set_source_rgba(cr, 0.11, 0.31, 0.85, 0.96);
             } else {

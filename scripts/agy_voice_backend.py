@@ -50,8 +50,8 @@ DEFAULT_SETTINGS = {
     "context_max_chars": 800,
     "debug_context": True,
     "show_floating_ui": True,
-    "overlay_opacity": 0.75,
-    "overlay_blur": True,
+    "overlay_opacity": 0.92,
+    "overlay_blur": False,
     "mouse_control_mode": "off",
     "copy_on_unfocused": True,
 }

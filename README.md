@@ -91,8 +91,8 @@ Settings live in `~/.config/fcitx5-agy-voice/settings.json`:
   "context_max_chars": 800,
   "debug_context": true,
   "show_floating_ui": true,
-  "overlay_opacity": 0.75,
-  "overlay_blur": true,
+  "overlay_opacity": 0.92,
+  "overlay_blur": false,
   "mouse_control_mode": "off",
   "copy_on_unfocused": true
 }
