@@ -1,5 +1,8 @@
 # fcitx5-agy-voice
 
+<img width="1005" height="433" alt="Screenshot_20261229_202954_2" src="https://github.com/user-attachments/assets/2f6d1694-54ba-4fdc-ad79-45bcef718057" />
+
+
 A Fcitx5 module and Wayland caret-following voice overlay that brings Antigravity's context-aware streaming speech recognition (with an optional Gemini Cloud API fallback) to any Linux application.
 
 ## Why
