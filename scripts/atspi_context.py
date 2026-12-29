@@ -31,7 +31,20 @@ SKIP_APPS = {
 }
 
 
-def check_a11y_enabled() -> str:
+SKIP_LIST_NAMES = {
+    "chats",
+    "chat folders",
+    "bookmarks",
+    "channels",
+}
+
+_A11Y_ENABLED_CACHE: str | None = None
+
+
+def check_a11y_enabled(use_cache: bool = True) -> str:
+    global _A11Y_ENABLED_CACHE
+    if use_cache and _A11Y_ENABLED_CACHE is not None:
+        return _A11Y_ENABLED_CACHE
     try:
         out = subprocess.check_output(
             [
@@ -51,6 +64,8 @@ def check_a11y_enabled() -> str:
             timeout=0.3,
             stderr=subprocess.DEVNULL,
         ).strip()
+        if "true" in out.lower():
+            _A11Y_ENABLED_CACHE = out
         return out
     except Exception as e:
         return f"unknown ({type(e).__name__})"
@@ -143,7 +158,14 @@ def _read_node_text(Atspi, node, max_chars: int = 360, caret_aware: bool = True)
         return ""
 
 
-def _query_collection(Atspi, col, states_list, roles_list, limit: int):
+def _query_collection(
+    Atspi,
+    col,
+    states_list,
+    roles_list,
+    limit: int,
+    reverse: bool = False,
+):
     st = Atspi.StateSet()
     for s in states_list:
         st.add(s)
@@ -160,7 +182,12 @@ def _query_collection(Atspi, col, states_list, roles_list, limit: int):
         Atspi.CollectionMatchType.NONE,
         False,
     )
-    return col.get_matches(rule, Atspi.CollectionSortOrder.CANONICAL, limit, True)
+    order = (
+        Atspi.CollectionSortOrder.REVERSE_CANONICAL
+        if reverse
+        else Atspi.CollectionSortOrder.CANONICAL
+    )
+    return col.get_matches(rule, order, limit, True)
 
 
 GENERIC_PLACEHOLDERS = {
@@ -179,7 +206,7 @@ def _strip_bidi(text: str) -> str:
     return "".join(ch for ch in text if ch not in "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
-def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 220) -> dict:
+def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 450) -> dict:
     """Return extracted text plus full diagnostic metadata for debugging AT-SPI2 coverage."""
     t0 = time.monotonic()
     info: dict = {
@@ -221,16 +248,18 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
     try:
         app_count = desktop.get_child_count()
         for i in range(app_count):
-            if time.monotonic() > deadline:
+            if active_win is not None or time.monotonic() > deadline:
                 break
             app = desktop.get_child_at_index(i)
             if not app:
                 continue
-            win_count = app.get_child_count()
             aname = app.get_name() or "(unnamed)"
+            if aname in SKIP_APPS:
+                continue
+            win_count = app.get_child_count()
             if win_count > 0:
                 info["apps_seen"].append(f"{aname}({win_count}w)")
-            if active_win is not None or win_count == 0 or aname in SKIP_APPS:
+            if win_count == 0:
                 continue
             for j in range(win_count):
                 if time.monotonic() > deadline:
@@ -311,61 +340,48 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
         col = None
 
     if col is not None and time.monotonic() < deadline:
-        # 1) Currently SHOWING + FOCUSED element (skips hidden tool panels/dialogs).
+        # 1) Currently SHOWING + EDITABLE controls (editors, chat boxes, text inputs).
         try:
-            for fn in _query_collection(
-                Atspi, col, [Atspi.StateType.SHOWING, Atspi.StateType.FOCUSED], [], 4
+            for en in _query_collection(
+                Atspi, col, [Atspi.StateType.SHOWING, Atspi.StateType.EDITABLE], [], 6
             ):
                 visited += 1
-                txt = _read_node_text(Atspi, fn, max_chars=420, caret_aware=True)
-                if txt:
-                    add_snippet(txt, prefix="[focused] ")
+                txt = _read_node_text(Atspi, en, max_chars=420, caret_aware=True)
+                if txt and not add_snippet(txt, prefix="[input] "):
+                    break
         except Exception:
             pass
 
-        # 2) Currently SHOWING + EDITABLE controls (editors, chat boxes, text inputs).
-        if total < max_chars and time.monotonic() < deadline:
-            try:
-                for en in _query_collection(
-                    Atspi, col, [Atspi.StateType.SHOWING, Atspi.StateType.EDITABLE], [], 6
-                ):
-                    visited += 1
-                    txt = _read_node_text(Atspi, en, max_chars=420, caret_aware=True)
-                    if txt and not add_snippet(txt, prefix="[input] "):
-                        break
-            except Exception:
-                pass
-
-        # 3) Active SHOWING web document content (Firefox / Chromium / Electron tabs).
+        # 2) Active SHOWING web documents / terminals (Firefox, Chromium, Konsole).
+        has_doc = False
         if total < max_chars and time.monotonic() < deadline:
             try:
                 docs = _query_collection(
                     Atspi,
                     col,
                     [Atspi.StateType.SHOWING],
-                    [Atspi.Role.DOCUMENT_WEB, Atspi.Role.DOCUMENT_FRAME],
+                    [
+                        Atspi.Role.DOCUMENT_WEB,
+                        Atspi.Role.DOCUMENT_FRAME,
+                        Atspi.Role.TERMINAL,
+                    ],
                     3,
                 )
                 for doc in docs:
                     if total >= max_chars or time.monotonic() >= deadline:
                         break
+                    drole = doc.get_role()
+                    if drole == Atspi.Role.TERMINAL:
+                        has_doc = True
+                        visited += 1
+                        txt = _read_node_text(Atspi, doc, max_chars=max_chars - total, caret_aware=True)
+                        if txt:
+                            add_snippet(txt)
+                        continue
+                    has_doc = True
                     dcol = doc.get_collection_iface()
                     if dcol is None:
                         continue
-                    try:
-                        for fn in _query_collection(
-                            Atspi,
-                            dcol,
-                            [Atspi.StateType.SHOWING, Atspi.StateType.FOCUSED],
-                            [],
-                            4,
-                        ):
-                            visited += 1
-                            txt = _read_node_text(Atspi, fn, max_chars=420, caret_aware=True)
-                            if txt:
-                                add_snippet(txt, prefix="[input] ")
-                    except Exception:
-                        pass
                     try:
                         for en in _query_collection(
                             Atspi,
@@ -381,25 +397,62 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                     except Exception:
                         pass
                     try:
+                        web_roles = [
+                            Atspi.Role.HEADING,
+                            Atspi.Role.PARAGRAPH,
+                            Atspi.Role.TEXT,
+                            Atspi.Role.STATIC,
+                            Atspi.Role.ENTRY,
+                        ]
                         nodes = _query_collection(
-                            Atspi, dcol, [Atspi.StateType.SHOWING], text_roles, 40
+                            Atspi, dcol, [Atspi.StateType.SHOWING], web_roles, 50
                         )
-                        tail_doc: list[str] = []
-                        for n in reversed(nodes):
+                        for n in nodes:
                             visited += 1
                             if total >= max_chars or time.monotonic() >= deadline:
                                 break
                             txt = _read_node_text(Atspi, n, max_chars=240, caret_aware=False)
-                            if txt and not add_snippet(txt, target_list=tail_doc):
+                            if txt and not add_snippet(txt):
                                 break
-                        tail_doc.reverse()
-                        snippets.extend(tail_doc)
                     except Exception:
                         pass
             except Exception:
                 pass
 
-    # Fallback BFS for apps without Collection (or when Collection returned little)
+        # 3) Native Qt/GTK content lists (e.g. Telegram/AyuGram Messages list).
+        if not has_doc and total < max_chars and time.monotonic() < deadline:
+            try:
+                lists = _query_collection(
+                    Atspi, col, [Atspi.StateType.SHOWING], [Atspi.Role.LIST], 8
+                )
+                for lst in lists:
+                    if total >= max_chars or time.monotonic() >= deadline:
+                        break
+                    lname = (lst.get_name() or "").strip().lower()
+                    if lname in SKIP_LIST_NAMES:
+                        continue
+                    raw_cc = lst.get_child_count()
+                    if raw_cc <= 1:
+                        continue
+                    # Read tail items (newest messages in chat/log lists) directly.
+                    tail_list: list[str] = []
+                    start_idx = max(0, raw_cc - 35)
+                    for idx in range(raw_cc - 1, start_idx - 1, -1):
+                        if total >= max_chars or time.monotonic() >= deadline:
+                            break
+                        visited += 1
+                        child = lst.get_child_at_index(idx)
+                        if child is None:
+                            continue
+                        txt = _read_node_text(Atspi, child, max_chars=240, caret_aware=False)
+                        if txt and not add_snippet(txt, target_list=tail_list):
+                            break
+                    tail_list.reverse()
+                    snippets.extend(tail_list)
+            except Exception:
+                pass
+
+    # Fallback BFS for native Qt/GTK apps (chat logs, editors, dialogs)
     skip_subtree_roles = {
         Atspi.Role.MENU,
         Atspi.Role.MENU_BAR,
@@ -408,9 +461,9 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
         Atspi.Role.SEPARATOR,
         Atspi.Role.STATUS_BAR,
     }
-    if total < max_chars // 2 and time.monotonic() < deadline:
+    if total < max_chars and time.monotonic() < deadline:
         queue = deque([active_win])
-        max_nodes = 160
+        max_nodes = 260
         bfs_visited = 0
         tail_bfs: list[str] = []
 
@@ -422,6 +475,10 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                 role = node.get_role()
                 if role in skip_subtree_roles:
                     continue
+                if role == Atspi.Role.LIST:
+                    lname = (node.get_name() or "").strip().lower()
+                    if lname in SKIP_LIST_NAMES:
+                        continue
                 nst = node.get_state_set()
                 if nst and not nst.contains(Atspi.StateType.VISIBLE):
                     continue
@@ -433,7 +490,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                 raw_cc = node.get_child_count()
                 if raw_cc > 12:
                     # Prefer newest/bottom items in large lists (chat logs, timelines, terminals).
-                    start_idx = max(0, raw_cc - 40)
+                    start_idx = max(0, raw_cc - 45)
                     indices = range(raw_cc - 1, start_idx - 1, -1)
                 else:
                     indices = range(raw_cc)
@@ -454,7 +511,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
     return info
 
 
-def collect_active_window_context(max_chars: int = 800, timeout_ms: int = 220) -> str:
+def collect_active_window_context(max_chars: int = 800, timeout_ms: int = 450) -> str:
     return collect_active_window_context_debug(max_chars=max_chars, timeout_ms=timeout_ms)["text"]
 
 
