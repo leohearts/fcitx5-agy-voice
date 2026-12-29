@@ -1,5 +1,7 @@
 > Note: This talks to the local Antigravity `language_server` running on your machine. If you don't run Antigravity, you can switch the provider to the public Gemini API with your own key.
 
+
+
 <p align="center">
 <h1 align="center">fcitx5-agy-voice</h1>
 <small><p align="center">
@@ -8,6 +10,9 @@
 <b><i><p align="center">Use Antigravity's voice input anywhere on Linux through Fcitx5.</p></i></b>
 </p>
 
+<p align="center">
+<img width="68%" alt="Caret-following overlay in Konsole" src="https://github.com/user-attachments/assets/2f6d1694-54ba-4fdc-ad79-45bcef718057" />
+</p>
 Antigravity's built-in voice input is by far the most accurate speech-to-text I've used on Linux—mostly because it feeds surrounding text and window context into the model, so mixed Chinese/English sentences and technical terms (like `Fcitx5`, `KWin`, `Zrythm`) actually come out right instead of guessing purely by sound.
 
 This addon brings that same voice input into Fcitx5 so you can dictate into any app on Linux, without burning your agent quota.
@@ -36,9 +41,6 @@ It *should* also work on X11 and other desktops via the PyQt6 floating pill, as 
 
 ## Screenshots
 
-<p align="center">
-<img width="68%" alt="Caret-following overlay in Konsole" src="https://github.com/user-attachments/assets/2f6d1694-54ba-4fdc-ad79-45bcef718057" />
-</p>
 
 <p align="center">
 <img width="88%" alt="Full desktop with caret overlay and tray icon" src="docs/screenshots/desktop.webp" />
