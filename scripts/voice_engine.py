@@ -131,6 +131,23 @@ def _trim_utf8_tail(text: str, max_bytes: int) -> str:
     return raw[-max_bytes:].decode("utf-8", errors="ignore")
 
 
+def _dedup_win_against_pre(win_txt: str, pre: str) -> str:
+    norm_pre = " ".join(pre.split())
+    if not norm_pre:
+        return win_txt
+    kept = []
+    for ln in win_txt.splitlines():
+        body = ln
+        for pfx in ("[focused] ", "[input] "):
+            if body.startswith(pfx):
+                body = body[len(pfx):]
+                break
+        if " ".join(body.split()) == norm_pre:
+            continue
+        kept.append(ln)
+    return "\n".join(kept)
+
+
 def _pack_antigravity_cursor_fields(
     pre: str, post: str, win_txt: str, phrases: str
 ) -> tuple[str, str]:
@@ -141,11 +158,12 @@ def _pack_antigravity_cursor_fields(
     (tail 2000 UTF-8 bytes) and `postCursorText` (head 1000 UTF-8 bytes).
     """
     pre_out = _trim_utf8_tail(pre, 600)
-    if win_txt:
+    cleaned_win = _dedup_win_against_pre(win_txt, pre_out) if win_txt else ""
+    if cleaned_win:
         sep = "\n\n"
         budget = 2000 - len(pre_out.encode("utf-8")) - len(sep.encode("utf-8"))
         if budget > 32:
-            packed_win = _trim_utf8_tail(win_txt, budget)
+            packed_win = _trim_utf8_head(cleaned_win, budget)
             pre_out = f"{packed_win}{sep}{pre_out}" if pre_out else f"{packed_win}{sep}"
 
     post_out = _trim_utf8_head(post, 400)
@@ -499,6 +517,10 @@ class AntigravityVoiceSession(BaseVoiceSession):
                 contexts.append({"target": "dialogue_history/agent_response", "text": win_txt})
             if phrases:
                 contexts.append({"target": "user_added_phrases", "text": phrases})
+            if self.pre:
+                contexts.append({"target": "pre_cursor_text", "text": self.pre})
+            if self.post:
+                contexts.append({"target": "post_cursor_text", "text": self.post})
             if contexts:
                 req_obj["context"] = contexts
             if win_txt or phrases:

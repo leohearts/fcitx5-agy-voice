@@ -5,29 +5,13 @@ import subprocess
 import time
 from collections import deque
 
-# Background desktop daemons that never hold user typing context.
+# Shell/overlay processes with windows that never hold user typing context.
 SKIP_APPS = {
-    "xembedsniproxy",
-    "gmenudbusmenuproxy",
-    "kaccess",
-    "xwaylandvideobridge",
-    "xdg-desktop-portal-gtk",
-    "xdg-desktop-portal-kde",
-    "polkit-kde-authentication-agent-1",
-    "kwalletd",
-    "ksecretd",
-    "org_kde_powerdevil",
-    "kalendarac",
-    "kded6",
-    "baloorunner",
-    "baloo_idle_monitor",
-    "discover.notifier",
-    "kdeconnect.daemon",
-    "ActivityManager",
-    "solaar",
-    "kwin",
-    "plasmashell",
     "agy_voice_ui.py",
+    "plasmashell",
+    "kwin",
+    "kwin_wayland",
+    "kwin_x11",
 }
 
 
@@ -115,8 +99,15 @@ def ensure_a11y_enabled() -> bool:
     return ok
 
 
-def _read_node_text(Atspi, node, max_chars: int = 360, caret_aware: bool = True, editable_hint: bool = False) -> str:
-    """Safely extract text via Atspi.Text (avoids deprecated Accessible.get_text)."""
+def _read_node_text(
+    Atspi, node, max_chars: int = 360, caret_aware: bool = True, editable_hint: bool = False
+) -> str:
+    """Safely extract text via Atspi.Text (avoids deprecated Accessible.get_text and password fields)."""
+    try:
+        if node.get_role() == Atspi.Role.PASSWORD_TEXT:
+            return ""
+    except Exception:
+        pass
     try:
         ti = node.get_text_iface()
         if ti is not None:
@@ -190,14 +181,7 @@ def _rank_list_node(
     return (aligned, w * h, node.get_child_count())
 
 
-def _query_collection(
-    Atspi,
-    col,
-    states_list,
-    roles_list,
-    limit: int,
-    reverse: bool = False,
-):
+def _query_collection(Atspi, col, states_list, roles_list, limit: int):
     st = Atspi.StateSet()
     for s in states_list:
         st.add(s)
@@ -214,24 +198,29 @@ def _query_collection(
         Atspi.CollectionMatchType.NONE,
         False,
     )
-    order = (
-        Atspi.CollectionSortOrder.REVERSE_CANONICAL
-        if reverse
-        else Atspi.CollectionSortOrder.CANONICAL
-    )
-    return col.get_matches(rule, order, limit, True)
+    return col.get_matches(rule, Atspi.CollectionSortOrder.CANONICAL, limit, True)
 
 
 def _strip_bidi(text: str) -> str:
     return "".join(ch for ch in text if ch not in "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
-def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 650) -> dict:
+def _trim_utf8_prefix(text: str, max_bytes: int) -> str:
+    if max_bytes <= 0 or not text:
+        return ""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def collect_active_window_context_debug(
+    max_chars: int = 800, timeout_ms: int = 650, max_bytes: int = 1800
+) -> dict:
     """Return extracted text plus full diagnostic metadata for debugging AT-SPI2 coverage."""
     t0 = time.monotonic()
     info: dict = {
         "a11y_is_enabled": check_a11y_enabled(),
-        "apps_seen": [],
         "active_app": "",
         "active_window": "",
         "nodes_visited": 0,
@@ -277,8 +266,6 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
             if aname in SKIP_APPS:
                 continue
             win_count = app.get_child_count()
-            if win_count > 0:
-                info["apps_seen"].append(f"{aname}({win_count}w)")
             if win_count == 0:
                 continue
             for j in range(win_count):
@@ -311,32 +298,46 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
     snippets: list[str] = []
     seen: set[str] = set()
     total = 0
+    total_bytes = 0
     visited = 0
 
+    def has_budget() -> bool:
+        return total < max_chars and (max_bytes <= 0 or total_bytes < max_bytes)
+
     def add_snippet(raw: str, prefix: str = "", target_list: list[str] | None = None) -> bool:
-        nonlocal total
+        nonlocal total, total_bytes
         body = " ".join(_strip_bidi(raw).replace("\ufffc", " ").split())
         if len(body) < 2 or body in seen:
-            return total < max_chars
+            return has_budget()
         seen.add(body)
         text = f"{prefix}{body}" if prefix else body
-        remaining = max_chars - total
-        if remaining <= 0:
+        rem_chars = max_chars - total
+        if rem_chars <= 0:
             return False
-        if len(text) > remaining:
-            text = text[:remaining]
+        if len(text) > rem_chars:
+            text = text[:rem_chars]
+        if max_bytes > 0:
+            rem_bytes = max_bytes - total_bytes
+            if rem_bytes <= 0:
+                return False
+            text = _trim_utf8_prefix(text, rem_bytes)
+            if not text:
+                return False
         (target_list if target_list is not None else snippets).append(text)
         total += len(text) + 1
-        return total < max_chars
+        total_bytes += len(text.encode("utf-8")) + 1
+        return has_budget()
 
     try:
         win_title = " ".join(_strip_bidi(active_win.get_name() or "").split())
         info["active_window"] = win_title
         short_title = (win_title[:79] + "…") if len(win_title) > 80 else win_title
-        if active_app_name and short_title:
-            add_snippet(f"[{active_app_name}] {short_title}")
-        elif short_title:
-            add_snippet(short_title)
+        if short_title:
+            if active_app_name:
+                add_snippet(short_title, prefix=f"[{active_app_name}] ")
+            else:
+                add_snippet(short_title)
+            seen.add(win_title)
     except Exception:
         pass
 
@@ -361,6 +362,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
 
     if col is not None and time.monotonic() < deadline:
         focus_rect: tuple[int, int, int, int] | None = None
+        focus_rank: tuple[int, int] | None = None  # (is_editable, -area)
 
         # 1) Currently SHOWING + FOCUSED element (prioritizes the active input box / editor).
         try:
@@ -368,8 +370,19 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                 Atspi, col, [Atspi.StateType.SHOWING, Atspi.StateType.FOCUSED], [], 4
             ):
                 visited += 1
-                if focus_rect is None:
-                    focus_rect = _get_rect(Atspi, fn)
+                rect = _get_rect(Atspi, fn)
+                if rect is not None:
+                    is_ed = 0
+                    try:
+                        fst = fn.get_state_set()
+                        if fst and fst.contains(Atspi.StateType.EDITABLE):
+                            is_ed = 1
+                    except Exception:
+                        pass
+                    cand_rank = (is_ed, -(rect[2] * rect[3]))
+                    if focus_rank is None or cand_rank > focus_rank:
+                        focus_rank = cand_rank
+                        focus_rect = rect
                 txt = _read_node_text(Atspi, fn, max_chars=420, caret_aware=True)
                 if txt:
                     add_snippet(txt, prefix="[focused] ")
@@ -377,7 +390,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
             pass
 
         # 2) Currently SHOWING + EDITABLE controls (editors, chat boxes, text inputs).
-        if total < max_chars and time.monotonic() < deadline:
+        if has_budget() and time.monotonic() < deadline:
             try:
                 for en in _query_collection(
                     Atspi, col, [Atspi.StateType.SHOWING, Atspi.StateType.EDITABLE], [], 6
@@ -393,7 +406,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
 
         # 3) Active SHOWING web documents / terminals (Firefox, Chromium, Konsole).
         has_doc = False
-        if total < max_chars and time.monotonic() < deadline:
+        if has_budget() and time.monotonic() < deadline:
             try:
                 docs = _query_collection(
                     Atspi,
@@ -407,7 +420,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                     3,
                 )
                 for doc in docs:
-                    if total >= max_chars or time.monotonic() >= deadline:
+                    if not has_budget() or time.monotonic() >= deadline:
                         break
                     drole = doc.get_role()
                     if drole == Atspi.Role.TERMINAL:
@@ -450,7 +463,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                         )
                         for n in nodes:
                             visited += 1
-                            if total >= max_chars or time.monotonic() >= deadline:
+                            if not has_budget() or time.monotonic() >= deadline:
                                 break
                             txt = _read_node_text(Atspi, n, max_chars=240, caret_aware=False)
                             if txt and not add_snippet(txt):
@@ -461,7 +474,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                 pass
 
         # 4) Native Qt/GTK content lists ranked by geometry (aligned with focus / largest area).
-        if not has_doc and total < max_chars and time.monotonic() < deadline:
+        if not has_doc and has_budget() and time.monotonic() < deadline:
             try:
                 lists = _query_collection(
                     Atspi, col, [Atspi.StateType.SHOWING], [Atspi.Role.LIST], 8
@@ -475,13 +488,13 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                         ranked.append((score, lst))
                 ranked.sort(key=lambda item: item[0], reverse=True)
                 for _score, lst in ranked:
-                    if total >= max_chars or time.monotonic() >= deadline:
+                    if not has_budget() or time.monotonic() >= deadline:
                         break
                     raw_cc = lst.get_child_count()
                     tail_list: list[str] = []
                     start_idx = max(0, raw_cc - 35)
                     for idx in range(raw_cc - 1, start_idx - 1, -1):
-                        if total >= max_chars or time.monotonic() >= deadline:
+                        if not has_budget() or time.monotonic() >= deadline:
                             break
                         visited += 1
                         child = lst.get_child_at_index(idx)
@@ -503,14 +516,14 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
         Atspi.Role.SCROLL_BAR,
         Atspi.Role.SEPARATOR,
         Atspi.Role.STATUS_BAR,
+        Atspi.Role.PASSWORD_TEXT,
     }
-    if total < max_chars and time.monotonic() < deadline:
+    if has_budget() and time.monotonic() < deadline:
         queue = deque([active_win])
         max_nodes = 260
         bfs_visited = 0
-        tail_bfs: list[str] = []
 
-        while queue and bfs_visited < max_nodes and total < max_chars and time.monotonic() < deadline:
+        while queue and bfs_visited < max_nodes and has_budget() and time.monotonic() < deadline:
             node = queue.popleft()
             bfs_visited += 1
             visited += 1
@@ -523,34 +536,60 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                     continue
                 if role in text_role_set:
                     txt = _read_node_text(Atspi, node, max_chars=320, caret_aware=True)
-                    if txt and not add_snippet(txt, target_list=tail_bfs):
+                    if txt and not add_snippet(txt):
                         break
 
                 raw_cc = node.get_child_count()
                 if raw_cc > 12:
+                    # Collect tail items of large containers in chronological order without reversing the rest of BFS.
+                    batch: list[str] = []
+                    nested: list[object] = []
                     start_idx = max(0, raw_cc - 45)
-                    indices = range(raw_cc - 1, start_idx - 1, -1)
-                else:
-                    indices = range(raw_cc)
-                for idx in indices:
-                    if time.monotonic() > deadline:
-                        break
-                    child = node.get_child_at_index(idx)
-                    if child is not None:
+                    for idx in range(raw_cc - 1, start_idx - 1, -1):
+                        if not has_budget() or time.monotonic() > deadline:
+                            break
+                        child = node.get_child_at_index(idx)
+                        if child is None:
+                            continue
+                        crole = child.get_role()
+                        if crole in skip_subtree_roles:
+                            continue
+                        if crole in text_role_set:
+                            visited += 1
+                            txt = _read_node_text(Atspi, child, max_chars=240, caret_aware=False)
+                            if txt and not add_snippet(txt, target_list=batch):
+                                break
+                        else:
+                            nested.append(child)
+                    batch.reverse()
+                    snippets.extend(batch)
+                    for child in reversed(nested):
                         queue.append(child)
+                else:
+                    for idx in range(raw_cc):
+                        if time.monotonic() > deadline:
+                            break
+                        child = node.get_child_at_index(idx)
+                        if child is not None:
+                            queue.append(child)
             except Exception:
                 continue
-        tail_bfs.reverse()
-        snippets.extend(tail_bfs)
 
     info["nodes_visited"] = visited
-    info["text"] = "\n".join(snippets)[:max_chars]
+    out_text = "\n".join(snippets)[:max_chars]
+    if max_bytes > 0:
+        out_text = _trim_utf8_prefix(out_text, max_bytes)
+    info["text"] = out_text
     info["elapsed_ms"] = round((time.monotonic() - t0) * 1000.0, 1)
     return info
 
 
-def collect_active_window_context(max_chars: int = 800, timeout_ms: int = 650) -> str:
-    return collect_active_window_context_debug(max_chars=max_chars, timeout_ms=timeout_ms)["text"]
+def collect_active_window_context(
+    max_chars: int = 800, timeout_ms: int = 650, max_bytes: int = 1800
+) -> str:
+    return collect_active_window_context_debug(
+        max_chars=max_chars, timeout_ms=timeout_ms, max_bytes=max_bytes
+    )["text"]
 
 
 if __name__ == "__main__":
