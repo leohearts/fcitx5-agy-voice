@@ -113,6 +113,52 @@ def load_user_phrases() -> str:
     return "\n".join(lines)[:4000]
 
 
+def _trim_utf8_head(text: str, max_bytes: int) -> str:
+    if max_bytes <= 0 or not text:
+        return ""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _trim_utf8_tail(text: str, max_bytes: int) -> str:
+    if max_bytes <= 0 or not text:
+        return ""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[-max_bytes:].decode("utf-8", errors="ignore")
+
+
+def _pack_antigravity_cursor_fields(
+    pre: str, post: str, win_txt: str, phrases: str
+) -> tuple[str, str]:
+    """Pack AT-SPI2 context and phrases into pre/postCursorText within language_server limits.
+
+    When Antigravity's server-side `enable-dictation-rework` flag is off, language_server
+    ignores `StartAudioTranscriptionRequest.context` and only forwards `preCursorText`
+    (tail 2000 UTF-8 bytes) and `postCursorText` (head 1000 UTF-8 bytes).
+    """
+    pre_out = _trim_utf8_tail(pre, 600)
+    if win_txt:
+        sep = "\n\n"
+        budget = 2000 - len(pre_out.encode("utf-8")) - len(sep.encode("utf-8"))
+        if budget > 32:
+            packed_win = _trim_utf8_tail(win_txt, budget)
+            pre_out = f"{packed_win}{sep}{pre_out}" if pre_out else f"{packed_win}{sep}"
+
+    post_out = _trim_utf8_head(post, 400)
+    if phrases:
+        sep = "\n\n"
+        budget = 1000 - len(post_out.encode("utf-8")) - len(sep.encode("utf-8"))
+        if budget > 16:
+            packed_phrases = _trim_utf8_head(phrases, budget)
+            post_out = f"{post_out}{sep}{packed_phrases}" if post_out else f"{sep}{packed_phrases}"
+
+    return pre_out, post_out
+
+
 def format_user_error(err: str, lang: str) -> str:
     if "Concurrent audio stream limit" in err:
         return tr("err_concurrent", lang)
@@ -437,14 +483,17 @@ class AntigravityVoiceSession(BaseVoiceSession):
             }
             if auto_stop:
                 req_obj["silenceDurationMs"] = int(self.settings.get("silence_duration_ms", 1500))
-            if self.pre:
-                req_obj["preCursorText"] = self.pre
-            if self.post:
-                req_obj["postCursorText"] = self.post
-
             win_txt, phrases = collect_session_context(
                 self.settings, self.pre, self.post, f"antigravity ({self.source})", self.context_collector
             )
+            pre_wire, post_wire = _pack_antigravity_cursor_fields(
+                self.pre, self.post, win_txt, phrases
+            )
+            if pre_wire:
+                req_obj["preCursorText"] = pre_wire
+            if post_wire:
+                req_obj["postCursorText"] = post_wire
+
             contexts: list[dict[str, str]] = []
             if win_txt:
                 contexts.append({"target": "dialogue_history/agent_response", "text": win_txt})
@@ -452,6 +501,11 @@ class AntigravityVoiceSession(BaseVoiceSession):
                 contexts.append({"target": "user_added_phrases", "text": phrases})
             if contexts:
                 req_obj["context"] = contexts
+            if win_txt or phrases:
+                log(
+                    f"context payload: pre={len(pre_wire.encode('utf-8'))}B, "
+                    f"post={len(post_wire.encode('utf-8'))}B, entries={len(contexts)}"
+                )
 
             langs = os.environ.get("LANGUAGE_CODES", "")
             if langs:

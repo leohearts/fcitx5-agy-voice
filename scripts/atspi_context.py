@@ -163,6 +163,22 @@ def _query_collection(Atspi, col, states_list, roles_list, limit: int):
     return col.get_matches(rule, Atspi.CollectionSortOrder.CANONICAL, limit, True)
 
 
+GENERIC_PLACEHOLDERS = {
+    "write a message...",
+    "write a message",
+    "type a message...",
+    "type a message",
+    "send a message...",
+    "message...",
+    "search...",
+    "search",
+}
+
+
+def _strip_bidi(text: str) -> str:
+    return "".join(ch for ch in text if ch not in "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
 def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 220) -> dict:
     """Return extracted text plus full diagnostic metadata for debugging AT-SPI2 coverage."""
     t0 = time.monotonic()
@@ -248,28 +264,30 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
     total = 0
     visited = 0
 
-    def add_snippet(raw: str) -> bool:
+    def add_snippet(raw: str, prefix: str = "", target_list: list[str] | None = None) -> bool:
         nonlocal total
-        text = " ".join(raw.replace("\ufffc", " ").split())
-        if len(text) < 2 or text in seen:
+        body = " ".join(_strip_bidi(raw).replace("\ufffc", " ").split())
+        if len(body) < 2 or body.lower() in GENERIC_PLACEHOLDERS or body in seen:
             return total < max_chars
-        seen.add(text)
+        seen.add(body)
+        text = f"{prefix}{body}" if prefix else body
         remaining = max_chars - total
         if remaining <= 0:
             return False
         if len(text) > remaining:
             text = text[:remaining]
-        snippets.append(text)
+        (target_list if target_list is not None else snippets).append(text)
         total += len(text) + 1
         return total < max_chars
 
     try:
-        win_title = active_win.get_name() or ""
+        win_title = " ".join(_strip_bidi(active_win.get_name() or "").split())
         info["active_window"] = win_title
-        if active_app_name and win_title:
-            add_snippet(f"[{active_app_name}] {win_title}")
-        elif win_title:
-            add_snippet(win_title)
+        short_title = (win_title[:79] + "…") if len(win_title) > 80 else win_title
+        if active_app_name and short_title:
+            add_snippet(f"[{active_app_name}] {short_title}")
+        elif short_title:
+            add_snippet(short_title)
     except Exception:
         pass
 
@@ -301,7 +319,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                 visited += 1
                 txt = _read_node_text(Atspi, fn, max_chars=420, caret_aware=True)
                 if txt:
-                    add_snippet(f"[focused] {txt}")
+                    add_snippet(txt, prefix="[focused] ")
         except Exception:
             pass
 
@@ -313,7 +331,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                 ):
                     visited += 1
                     txt = _read_node_text(Atspi, en, max_chars=420, caret_aware=True)
-                    if txt and not add_snippet(f"[input] {txt}"):
+                    if txt and not add_snippet(txt, prefix="[input] "):
                         break
             except Exception:
                 pass
@@ -345,7 +363,7 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                             visited += 1
                             txt = _read_node_text(Atspi, fn, max_chars=420, caret_aware=True)
                             if txt:
-                                add_snippet(f"[input] {txt}")
+                                add_snippet(txt, prefix="[input] ")
                     except Exception:
                         pass
                     try:
@@ -359,20 +377,23 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                             visited += 1
                             txt = _read_node_text(Atspi, en, max_chars=360, caret_aware=True)
                             if txt:
-                                add_snippet(f"[input] {txt}")
+                                add_snippet(txt, prefix="[input] ")
                     except Exception:
                         pass
                     try:
                         nodes = _query_collection(
-                            Atspi, dcol, [Atspi.StateType.SHOWING], text_roles, 30
+                            Atspi, dcol, [Atspi.StateType.SHOWING], text_roles, 40
                         )
-                        for n in nodes:
+                        tail_doc: list[str] = []
+                        for n in reversed(nodes):
                             visited += 1
                             if total >= max_chars or time.monotonic() >= deadline:
                                 break
                             txt = _read_node_text(Atspi, n, max_chars=240, caret_aware=False)
-                            if txt and not add_snippet(txt):
+                            if txt and not add_snippet(txt, target_list=tail_doc):
                                 break
+                        tail_doc.reverse()
+                        snippets.extend(tail_doc)
                     except Exception:
                         pass
             except Exception:
@@ -389,8 +410,9 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
     }
     if total < max_chars // 2 and time.monotonic() < deadline:
         queue = deque([active_win])
-        max_nodes = 140
+        max_nodes = 160
         bfs_visited = 0
+        tail_bfs: list[str] = []
 
         while queue and bfs_visited < max_nodes and total < max_chars and time.monotonic() < deadline:
             node = queue.popleft()
@@ -405,11 +427,17 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                     continue
                 if role in text_role_set:
                     txt = _read_node_text(Atspi, node, max_chars=320, caret_aware=True)
-                    if txt and not add_snippet(txt):
+                    if txt and not add_snippet(txt, target_list=tail_bfs):
                         break
 
-                child_count = min(node.get_child_count(), 40)
-                for idx in range(child_count):
+                raw_cc = node.get_child_count()
+                if raw_cc > 12:
+                    # Prefer newest/bottom items in large lists (chat logs, timelines, terminals).
+                    start_idx = max(0, raw_cc - 40)
+                    indices = range(raw_cc - 1, start_idx - 1, -1)
+                else:
+                    indices = range(raw_cc)
+                for idx in indices:
                     if time.monotonic() > deadline:
                         break
                     child = node.get_child_at_index(idx)
@@ -417,6 +445,8 @@ def collect_active_window_context_debug(max_chars: int = 800, timeout_ms: int = 
                         queue.append(child)
             except Exception:
                 continue
+        tail_bfs.reverse()
+        snippets.extend(tail_bfs)
 
     info["nodes_visited"] = visited
     info["text"] = "\n".join(snippets)[:max_chars]
