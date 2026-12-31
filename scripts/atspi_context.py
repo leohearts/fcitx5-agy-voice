@@ -8,6 +8,7 @@ from collections import deque
 # Shell/overlay processes with windows that never hold user typing context.
 SKIP_APPS = {
     "agy_voice_ui.py",
+    "speech_languages_dialog.py",
     "plasmashell",
     "kwin",
     "kwin_wayland",
@@ -16,6 +17,7 @@ SKIP_APPS = {
 
 
 _A11Y_ENABLED_CACHE: str | None = None
+_ATSPI_TIMEOUT_SET: bool = False
 
 
 def check_a11y_enabled(use_cache: bool = True) -> str:
@@ -240,6 +242,15 @@ def collect_active_window_context_debug(
         info["elapsed_ms"] = round((time.monotonic() - t0) * 1000.0, 1)
         return info
 
+    global _ATSPI_TIMEOUT_SET
+    if not _ATSPI_TIMEOUT_SET:
+        try:
+            # Cap per-call/app AT-SPI D-Bus timeouts (default is 800ms/15s, which blows past our scan deadline).
+            Atspi.set_timeout(120, 400)
+        except Exception:
+            pass
+        _ATSPI_TIMEOUT_SET = True
+
     deadline = time.monotonic() + (timeout_ms / 1000.0)
     try:
         desktop = Atspi.get_desktop(0)
@@ -247,6 +258,9 @@ def collect_active_window_context_debug(
             info["error"] = "Atspi.get_desktop(0) returned None"
             info["elapsed_ms"] = round((time.monotonic() - t0) * 1000.0, 1)
             return info
+        # Without a GLib main loop, libatspi never receives cache invalidation signals and keeps stale
+        # CHILDREN/STATES in RAM forever across scans in long-lived worker processes.
+        desktop.clear_cache()
     except Exception as e:
         info["error"] = f"get_desktop error: {e}"
         info["elapsed_ms"] = round((time.monotonic() - t0) * 1000.0, 1)
@@ -259,32 +273,39 @@ def collect_active_window_context_debug(
         for i in range(app_count):
             if active_win is not None or time.monotonic() > deadline:
                 break
-            app = desktop.get_child_at_index(i)
-            if not app:
-                continue
-            aname = app.get_name() or "(unnamed)"
-            if aname in SKIP_APPS:
-                continue
-            win_count = app.get_child_count()
-            if win_count == 0:
-                continue
-            for j in range(win_count):
-                if time.monotonic() > deadline:
-                    break
-                win = app.get_child_at_index(j)
-                if not win:
+            try:
+                app = desktop.get_child_at_index(i)
+                if not app:
                     continue
-                try:
-                    states = win.get_state_set()
-                    if states and (
-                        states.contains(Atspi.StateType.ACTIVE)
-                        or states.contains(Atspi.StateType.FOCUSED)
-                    ):
-                        active_win = win
-                        active_app_name = aname
+                aname = app.get_name() or "(unnamed)"
+                if aname in SKIP_APPS:
+                    continue
+                win_count = app.get_child_count()
+                if win_count == 0:
+                    continue
+                for j in range(win_count):
+                    if time.monotonic() > deadline:
                         break
-                except Exception:
-                    continue
+                    try:
+                        win = app.get_child_at_index(j)
+                        if not win:
+                            continue
+                        states = win.get_state_set()
+                        if (
+                            states
+                            and not states.contains(Atspi.StateType.DEFUNCT)
+                            and (
+                                states.contains(Atspi.StateType.ACTIVE)
+                                or states.contains(Atspi.StateType.FOCUSED)
+                            )
+                        ):
+                            active_win = win
+                            active_app_name = aname
+                            break
+                    except Exception:
+                        continue
+            except Exception:
+                continue
     except Exception as e:
         info["error"] = f"app scan error: {e}"
         info["elapsed_ms"] = round((time.monotonic() - t0) * 1000.0, 1)
